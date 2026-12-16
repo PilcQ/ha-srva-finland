@@ -4,6 +4,7 @@
 
 - One monitored area, Finland only.
 - Traffic and railway accidents from the public Oma riista SRVA export: map pins, 7/30-day counts, latest accident, elevated-risk binary sensor and `srva_new_accident` event.
+- Bundled dashboard card (`custom:srva-card`), since 0.2.0.
 
 ## Next
 
@@ -24,4 +25,4 @@ Keep data collection behind a provider interface so other sources can be added, 
 
 ### Smaller ideas
 - Baseline-based risk: compare the last 7 days with the same weeks of earlier years.
-- Optional dashboard card.
+- Dashboard card: a small map view inside the card and a card per area once several areas are supported.

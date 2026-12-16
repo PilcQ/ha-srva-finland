@@ -14,6 +14,8 @@
 
 Know where moose, deer and wild boar have been hit on the roads and railways near you. Every wildlife accident that the Finnish game management (SRVA) records in Oma riista appears as a pin on your Home Assistant map, with counts for the last 7 and 30 days, the latest accident and an **elevated-risk** warning for dusk and dawn. Data comes from the Finnish Wildlife Agency's [open SRVA data](https://riista.fi/riistakeskus/selosteet-kayttoehdot-ja-avoimuus/avoin-data/), usually within an hour or two of the accident. No API key needed.
 
+<p align="center"><img src="https://raw.githubusercontent.com/PilcQ/ha-srva-finland/main/images/card.png" alt="SRVA dashboard card in Finnish and English" width="820"></p>
+
 > 🇫🇮 **Suomeksi:** Näe, missä lähelläsi on sattunut hirvi-, peura- ja villisikakolareita. Jokainen Oma riistaan kirjattu SRVA-riistaonnettomuus näkyy nastana Home Assistantin kartalla, ja lisäksi saat 7 ja 30 vuorokauden määrät, viimeisimmän onnettomuuden sekä kohonneen riskin varoituksen hämärän aikaan. Tiedot tulevat Suomen riistakeskuksen avoimesta datasta, eikä API-avainta tarvita. Käyttöliittymä on suomeksi, ruotsiksi ja englanniksi.
 
 ## Features
@@ -24,6 +26,7 @@ Know where moose, deer and wild boar have been hit on the roads and railways nea
 - **Elevated accident risk** binary sensor: on at dusk and dawn when the area has had at least N accidents in the last 7 days.
 - **`srva_new_accident` event** for every new accident in your area, for instant notifications.
 - **Your choice of area and species:** centre (defaults to your home), radius 1–100 km, and any of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar.
+- **Dashboard card included:** risk status, counts, the latest accident and a list of recent ones. It installs and registers itself together with the integration.
 - **Languages:** Finnish, Swedish and English.
 
 ## Installation
@@ -65,6 +68,29 @@ Change these later under **Configure**. Version 1 follows one area; several area
 
 Data is checked every 20 minutes. One download serves every area.
 
+## Dashboard card
+
+The **SRVA card comes bundled with the integration** and is registered in your dashboards automatically. No separate install and no resource to add. Search the card picker for **SRVA**, or use:
+
+```yaml
+type: custom:srva-card
+device_id: <the area's device>   # optional, defaults to the first area
+title: Koti                       # optional
+show_list: true                   # optional, recent accidents list
+list_count: 5                     # optional, 1–10
+```
+
+The chip in the corner is red (*Elevated risk*) or green (*Normal*). The species dots use one colour per species. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
+
+Combine it with the built-in Map card to see the pins:
+
+```yaml
+type: map
+geo_location_sources:
+  - srva
+hours_to_show: 168
+```
+
 ## Automation examples
 
 Notify when a moose or deer is hit near home:
@@ -101,15 +127,6 @@ actions:
       message: >
         {{ states('sensor.koti_accidents_7_days') }} wildlife accidents near home in the last week.
         Latest: {{ states('sensor.koti_latest_accident') }}.
-```
-
-Show the pins on a dashboard:
-
-```yaml
-type: map
-geo_location_sources:
-  - srva
-hours_to_show: 168
 ```
 
 Event data: `srva_new_accident` has `entry_id`, `area`, `id`, `time`, `species`, `species_name`, `event_type`, `event_name`, `amount`, `distance_km`, `latitude`, `longitude`, `specimens`, `description`.

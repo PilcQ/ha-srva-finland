@@ -241,3 +241,24 @@ async def test_unload(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     entry = await _setup(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is config_entries.ConfigEntryState.NOT_LOADED
+
+
+async def test_card_is_served_and_registered(
+    hass: HomeAssistant, hass_client, frozen, aioclient_mock: AiohttpClientMocker
+) -> None:
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    from custom_components.srva.frontend import CARD_URL, card_version
+
+    class Urls(set):
+        """Stands in for the frontend's URL manager (the frontend isn't loaded in tests)."""
+
+    hass.data[DATA_EXTRA_MODULE_URL] = Urls()
+    mock_api(aioclient_mock, ACCIDENTS)
+    await _setup(hass)
+    assert card_version() == "0.2.0"
+    assert f"{CARD_URL}?v={card_version()}" in hass.data[DATA_EXTRA_MODULE_URL]
+    client = await hass_client()
+    resp = await client.get(CARD_URL)
+    assert resp.status == 200
+    assert "srva-card" in await resp.text()
