@@ -27,8 +27,7 @@
       "no_species": "Välj minst en art."
     },
     "abort": {
-      "already_configured": "Denna plats bevakas redan.",
-      "single_instance_allowed": "SRVA Finland är redan konfigurerat. Stöd för flera områden finns på färdplanen."
+      "already_configured": "Denna plats bevakas redan."
     }
   },
   "options": {

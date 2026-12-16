@@ -27,8 +27,7 @@
       "no_species": "Choose at least one species."
     },
     "abort": {
-      "already_configured": "This location is already monitored.",
-      "single_instance_allowed": "SRVA Finland is already set up. Support for several areas is on the roadmap."
+      "already_configured": "This location is already monitored."
     }
   },
   "options": {

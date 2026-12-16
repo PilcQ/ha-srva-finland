@@ -117,7 +117,19 @@ class SrvaConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_SPECIES: list(DEFAULT_SPECIES),
             CONF_MAP_DAYS: DEFAULT_MAP_DAYS,
             CONF_RISK_THRESHOLD: DEFAULT_RISK_THRESHOLD,
+            # Offer the API key of an area that is already set up.
+            CONF_MML_API_KEY: next(
+                (
+                    e.options[CONF_MML_API_KEY]
+                    for e in self._async_current_entries()
+                    if e.options.get(CONF_MML_API_KEY)
+                ),
+                "",
+            ),
         }
+        if self._async_current_entries():
+            # A second area defaults to a new name, not the home location's.
+            defaults[CONF_NAME] = "Mökki" if self.hass.config.language == "fi" else "Area"
         if user_input is not None:
             options, errors = _options(user_input)
             if not errors:

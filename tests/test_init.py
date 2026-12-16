@@ -119,12 +119,13 @@ async def test_config_flow(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     assert result["options"][CONF_SPECIES] == ["moose"]
     await hass.async_block_till_done()
 
-    # v1 supports one area; more areas are on the roadmap.
+    # The same place can't be added twice.
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "single_instance_allowed"
+    assert result["reason"] == "already_configured"
 
 
 async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
@@ -323,3 +324,39 @@ async def test_no_key_no_lookups(hass: HomeAssistant, frozen, aioclient_mock) ->
     await _setup(hass)
     assert aioclient_mock.call_count == 1
     assert hass.states.get("sensor.koti_latest_accident").attributes["address"] is None
+
+
+async def test_two_areas_share_one_download(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock
+) -> None:
+    from custom_components.srva.geocode import MML_REVERSE_URL
+
+    mock_api(aioclient_mock, ACCIDENTS)
+    aioclient_mock.get(MML_REVERSE_URL, json={"features": []})
+    await _setup(hass, **{CONF_MML_API_KEY: "secret"})
+
+    # The second area offers the first area's API key and a new name.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    schema = {str(k): k for k in result["data_schema"].schema}
+    assert schema[CONF_MML_API_KEY].default() == "secret"
+
+    cottage = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mökki",
+        data={},
+        # 60 km north: only accident 4 is near the cottage.
+        options=options(**{CONF_LATITUDE: HOME_LAT + 0.539, CONF_RADIUS: 10.0}),
+        unique_id="y",
+    )
+    cottage.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(cottage.entry_id)
+    await hass.async_block_till_done()
+
+    exports = [c for c in aioclient_mock.mock_calls if str(c[1]).startswith(API_URL)]
+    assert len(exports) == 1  # the cottage used the home area's fresh download
+    assert hass.states.get("sensor.koti_accidents_30_days").state == "3"
+    assert hass.states.get("sensor.mokki_accidents_30_days").state == "1"
+    areas = {p.attributes["area"] for p in hass.states.async_all("geo_location")}
+    assert areas == {"Koti", "Mökki"}

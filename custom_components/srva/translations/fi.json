@@ -27,8 +27,7 @@
       "no_species": "Valitse vähintään yksi laji."
     },
     "abort": {
-      "already_configured": "Tätä sijaintia seurataan jo.",
-      "single_instance_allowed": "SRVA Finland on jo asennettu. Useamman alueen tuki on tulossa (roadmap)."
+      "already_configured": "Tätä sijaintia seurataan jo."
     }
   },
   "options": {

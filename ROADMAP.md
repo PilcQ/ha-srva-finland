@@ -1,15 +1,14 @@
 # Roadmap
 
-## Version 1 (now)
+## Done
 
-- One monitored area, Finland only.
+- Finland only.
 - Traffic and railway accidents from the public Oma riista SRVA export: map pins, 7/30-day counts, latest accident, elevated-risk binary sensor and `srva_new_accident` event.
 - Bundled dashboard card (`custom:srva-card`), since 0.2.0.
+- Animal pictures on the map, since 0.3.0. Street addresses from Maanmittauslaitos, since 0.4.0.
+- Several monitored areas (home, cottage…), since 0.5.0.
 
 ## Next
-
-### Several monitored areas
-Follow more than one place, for example **Home** and **Cottage**, each with its own radius, species and sensors. A Friday-afternoon view of where deer have been active along the way to the cottage. The code is ready for it: each area is its own config entry and one shared download serves all of them, so mainly `single_config_entry` is lifted and tested.
 
 ### Large carnivores and other SRVA tasks
 Bear, wolf, lynx and wolverine, chasing animals away from homes and injured animals are not in the public export. Options to look into:
@@ -25,4 +24,5 @@ Keep data collection behind a provider interface so other sources can be added, 
 
 ### Smaller ideas
 - Baseline-based risk: compare the last 7 days with the same weeks of earlier years.
-- Dashboard card: a small map view inside the card and a card per area once several areas are supported.
+- Dashboard card: a small map view inside the card.
+- Route view: accidents along the road between two areas.

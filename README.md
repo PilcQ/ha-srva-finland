@@ -25,6 +25,7 @@ Know where moose, deer and wild boar have been hit on the roads and railways nea
 - **Latest accident**, for example *Valkohäntäpeura (kolari) – 3,4 km*, with its time and distance as separate sensors.
 - **Elevated accident risk** binary sensor: on at dusk and dawn when the area has had at least N accidents in the last 7 days.
 - **`srva_new_accident` event** for every new accident in your area, for instant notifications.
+- **Several areas**, for example *Koti* and *Mökki*, each with its own radius, species and sensors.
 - **Your choice of area and species:** centre (defaults to your home), radius 1–100 km, and any of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar.
 - **Street address** (road and number) of each accident, from the National Land Survey of Finland, with your own free API key (optional).
 - **Dashboard card included:** risk status, counts, the latest accident and a list of recent ones. It installs and registers itself together with the integration.
@@ -52,9 +53,13 @@ Copy `custom_components/srva` into your Home Assistant `config/custom_components
 3. Pick the species, how many days of accidents to show on the map (default 7) and the elevated-risk threshold (default 2 accidents in 7 days).
 4. Optional: paste a **National Land Survey of Finland (Maanmittauslaitos) API key** to show the road and number of each accident, for example *Hirvi (kolari) · Mäntsäläntie 12*. The key is free: see the [API key instructions](https://www.maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje). Each address is looked up once and kept, so only a few lookups a day are made.
 
-Change these later under **Configure**. Version 1 follows one area; several areas (home and cottage) are on the [roadmap](ROADMAP.md).
+Change these later under **Configure**.
+
+**Several areas:** follow home and cottage by adding the integration again with **Add entry**. Each area gets its own device, sensors, map pins and card, and the API key of the first area is offered automatically. One download serves every area.
 
 ## Entities
+
+Per area (entity ids start with the area name, for example `sensor.mokki_accidents_7_days`):
 
 | Entity | State | Main attributes |
 | --- | --- | --- |
@@ -64,7 +69,7 @@ Change these later under **Configure**. Version 1 follows one area; several area
 | Latest accident time | timestamp | |
 | Latest accident distance | km | |
 | Elevated accident risk | on / off | `accidents_7d`, `threshold`, `twilight`, `sun_elevation` |
-| Map pins (`geo_location.*`) | distance in km | `species`, `event_type`, `time`, `amount`, `area` |
+| Map pins (`geo_location.*`) | distance in km | `species`, `event_type`, `time`, `amount`, `address`, `area` |
 
 **Elevated risk:** "dusk or dawn" means the sun is between 12° below and 6° above the horizon at the area's centre, when moose and deer accidents peak. In southern Finland in December that covers most of the short day.
 
@@ -76,7 +81,7 @@ The **SRVA card comes bundled with the integration** and is registered in your d
 
 ```yaml
 type: custom:srva-card
-device_id: <the area's device>   # optional, defaults to the first area
+device_id: <the area's device>   # optional, defaults to the first area; add one card per area
 title: Koti                       # optional
 show_list: true                   # optional, recent accidents list
 list_count: 5                     # optional, 1–10
@@ -139,7 +144,7 @@ The public export contains **approved traffic and railway accidents** of moose, 
 
 ## Roadmap
 
-Several monitored areas, a large-carnivore provider and other countries. See [ROADMAP.md](ROADMAP.md).
+A large-carnivore provider and other countries. See [ROADMAP.md](ROADMAP.md).
 
 ## Credits
 
