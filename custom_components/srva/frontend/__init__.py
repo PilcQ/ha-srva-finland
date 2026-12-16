@@ -15,6 +15,12 @@ _LOGGER = logging.getLogger(__name__)
 CARD_FILE = "srva-card.js"
 CARD_URL = f"/srva/{CARD_FILE}"
 DATA_REGISTERED = "srva_card_registered"
+ICONS_URL = "/srva/icons"
+
+
+def icon_url(species: str) -> str:
+    """URL of the map marker picture for a species key."""
+    return f"{ICONS_URL}/{species}.svg"
 
 
 def card_version() -> str:
@@ -33,7 +39,10 @@ async def async_register_card(hass: HomeAssistant) -> None:
         return
     path = str(Path(__file__).parent / CARD_FILE)
     version = await hass.async_add_executor_job(card_version)
-    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, path, False)])
+    icons = str(Path(__file__).parent / "icons")
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, path, False), StaticPathConfig(ICONS_URL, icons, True)]
+    )
     # The version in the query string makes browsers fetch a new card after an update.
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     hass.data[DATA_REGISTERED] = True

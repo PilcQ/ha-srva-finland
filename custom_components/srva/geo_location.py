@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import ATTRIBUTION, GEO_SOURCE
 from .coordinator import SrvaConfigEntry, SrvaCoordinator, accident_attributes
+from .frontend import icon_url
 from .model import Nearby
 
 
@@ -83,6 +84,13 @@ class SrvaAccidentEvent(CoordinatorEntity[SrvaCoordinator], GeolocationEvent):
         acc = self._item.accident
         local = dt_util.as_local(acc.time)
         return f"{acc.species_name(lang)} ({acc.event_name(lang)}) {local:%d.%m. %H:%M}"
+
+    @property
+    def entity_picture(self) -> str | None:
+        """An animal picture instead of the name's first letters on the map."""
+        if self._item is None:
+            return None
+        return icon_url(self._item.accident.species_key)
 
     @property
     def distance(self) -> float | None:

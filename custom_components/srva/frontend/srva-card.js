@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -228,13 +228,20 @@ const STYLE = `
           align-items: center; }
   .list .d { text-align: right; font-weight: 600; white-space: nowrap; }
   .list .t { text-align: right; color: var(--secondary-text-color); white-space: nowrap; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+  .pic { display: block; flex: none; }
+  .latest .what { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
   .empty { color: var(--secondary-text-color); }
   .footer { margin-top: 10px; font-size: 0.7em; color: var(--secondary-text-color); }
 `;
 
 export function speciesColor(key) {
   return SPECIES_COLORS[key] || SPECIES_COLORS.other;
+}
+
+/** Animal picture of a species, served by the integration. */
+export function speciesPic(key, size = 22) {
+  const k = SPECIES_COLORS[key] ? key : "other";
+  return `<img class="pic" src="/srva/icons/${k}.svg?v=${CARD_VERSION}" width="${size}" height="${size}" alt="">`;
 }
 
 class SrvaCard extends HTMLElement {
@@ -329,7 +336,7 @@ class SrvaCard extends HTMLElement {
       const a = latest.attributes || {};
       body = `<div class="latest" data-entity="${esc(ents.latest_accident)}">
           <div class="sub">${esc(t(l, "latest"))}</div>
-          <div class="what"><span class="dot" style="background:${speciesColor(a.species)}"></span>
+          <div class="what">${speciesPic(a.species, 26)}
             ${esc(latest.state)}</div>
           <div class="sub">${esc(formatDateTime(hass, a.time))}</div>
         </div>`;
@@ -337,7 +344,7 @@ class SrvaCard extends HTMLElement {
       if (this._config.show_list && items.length > 1) {
         const rows = items
           .map(
-            (i) => `<span class="dot" style="background:${speciesColor(i.species)}"></span>
+            (i) => `${speciesPic(i.species)}
               <span>${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span></span>
               <span class="d">${esc(formatNumber(hass, i.distance_km, 1))} km</span>
               <span class="t">${esc(formatDateTime(hass, i.time))}</span>`,

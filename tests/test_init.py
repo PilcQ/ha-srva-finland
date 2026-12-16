@@ -153,6 +153,7 @@ async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     pin = next(p for p in pins if p.attributes["id"] == "2")
     assert pin.attributes["source"] == "srva"
     assert pin.attributes["species"] == "moose"
+    assert pin.attributes["entity_picture"] == "/srva/icons/moose.svg"
     assert float(pin.state) == pytest.approx(5.0, abs=0.05)
 
 
@@ -256,9 +257,12 @@ async def test_card_is_served_and_registered(
     hass.data[DATA_EXTRA_MODULE_URL] = Urls()
     mock_api(aioclient_mock, ACCIDENTS)
     await _setup(hass)
-    assert card_version() == "0.2.0"
+    assert card_version() == "0.3.0"
     assert f"{CARD_URL}?v={card_version()}" in hass.data[DATA_EXTRA_MODULE_URL]
     client = await hass_client()
     resp = await client.get(CARD_URL)
     assert resp.status == 200
     assert "srva-card" in await resp.text()
+    resp = await client.get("/srva/icons/wild_boar.svg")
+    assert resp.status == 200
+    assert "<svg" in await resp.text()

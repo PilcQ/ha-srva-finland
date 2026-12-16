@@ -20,7 +20,7 @@ Know where moose, deer and wild boar have been hit on the roads and railways nea
 
 ## Features
 
-- **Map pins** (`geo_location`) for each accident in your area, shown automatically on the Map card with species, type, time and distance.
+- **Map pins** (`geo_location`) for each accident in your area, shown on the Map card as an animal picture of the species, with type, time and distance.
 - **Counts** for the last 7 and 30 days, with a list of the latest accidents as attributes.
 - **Latest accident**, for example *Valkohäntäpeura (kolari) – 3,4 km*, with its time and distance as separate sensors.
 - **Elevated accident risk** binary sensor: on at dusk and dawn when the area has had at least N accidents in the last 7 days.
@@ -80,7 +80,7 @@ show_list: true                   # optional, recent accidents list
 list_count: 5                     # optional, 1–10
 ```
 
-The chip in the corner is red (*Elevated risk*) or green (*Normal*). The species dots use one colour per species. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
+The chip in the corner is red (*Elevated risk*) or green (*Normal*). Each species has its own animal picture with a coloured ring, the same as on the map. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
 
 Combine it with the built-in Map card to see the pins:
 
@@ -138,6 +138,10 @@ The public export contains **approved traffic and railway accidents** of moose, 
 ## Roadmap
 
 Several monitored areas, a large-carnivore provider and other countries. See [ROADMAP.md](ROADMAP.md).
+
+## Credits
+
+Animal pictures are based on [Twemoji](https://github.com/jdecked/twemoji) by Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Contributing
 
