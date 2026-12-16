@@ -361,3 +361,34 @@ async def test_two_areas_share_one_download(
     assert hass.states.get("sensor.mokki_accidents_30_days").state == "1"
     areas = {p.attributes["area"] for p in hass.states.async_all("geo_location")}
     assert areas == {"Koti", "Mökki"}
+
+
+async def test_addresses_retry_old_cache(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock, hass_storage
+) -> None:
+    """Empty results saved by 0.5.3 and earlier are looked up again."""
+    from custom_components.srva.geocode import MML_REVERSE_URL
+
+    mock_api(aioclient_mock, ACCIDENTS[1:])
+    aioclient_mock.get(
+        MML_REVERSE_URL,
+        json={"features": [{"properties": {"label": "Jousikatu 2 (Hyvinkää)", "distance": 60.2}}]},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Koti",
+        data={},
+        options=options(**{CONF_MML_API_KEY: "k"}),
+        unique_id="x",
+        entry_id="e1",
+    )
+    hass_storage[f"{DOMAIN}.addresses.e1"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.addresses.e1",
+        "data": {"addresses": {"2": "", "3": ""}},
+    }
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.koti_latest_accident").attributes["address"] == "Jousikatu 2"

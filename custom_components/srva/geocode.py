@@ -16,8 +16,9 @@ _LOGGER = logging.getLogger(__name__)
 
 MML_REVERSE_URL = "https://avoin-paikkatieto.maanmittauslaitos.fi/geocoding/v2/pelias/reverse"
 TIMEOUT = aiohttp.ClientTimeout(total=20)
-# Ignore an address further than this from the accident (km, Pelias "distance").
-MAX_DISTANCE_KM = 0.5
+# Ignore an address further than this from the accident. MML gives Pelias
+# "distance" in metres (verified live 2026-12-16), not kilometres.
+MAX_DISTANCE_M = 500
 
 
 class GeocodeAuthError(Exception):
@@ -41,7 +42,8 @@ def _street(props: dict[str, Any]) -> str | None:
             return f"{name.strip()} {number}".strip()
     label = props.get("label")
     if isinstance(label, str) and label.strip():
-        return label.split(",")[0].strip()
+        # "Jousikatu 1 (Hyvinkää)" or "Jousikatu 1, Hyvinkää" -> "Jousikatu 1"
+        return label.split(",")[0].split(" (")[0].strip()
     return None
 
 
@@ -49,14 +51,18 @@ def parse_address(payload: Any) -> str | None:
     """The best street address in a Pelias FeatureCollection, or None."""
     if not isinstance(payload, dict):
         return None
+    # MML answers with one feature per source; use the nearest one.
+    best: tuple[float, str] | None = None
     for feature in payload.get("features") or []:
         props = feature.get("properties") or {}
         distance = props.get("distance")
-        if isinstance(distance, int | float) and distance > MAX_DISTANCE_KM:
+        distance = float(distance) if isinstance(distance, int | float) else 0.0
+        if distance > MAX_DISTANCE_M:
             continue
-        if street := _street(props):
-            return street
-    return None
+        street = _street(props)
+        if street and (best is None or distance < best[0]):
+            best = (distance, street)
+    return best[1] if best else None
 
 
 class MmlGeocoder:

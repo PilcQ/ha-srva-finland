@@ -50,6 +50,8 @@ PREVIOUS_YEAR_MAX_AGE = timedelta(hours=12)
 INLINE_GEOCODE_LIMIT = 20
 GEOCODE_PAUSE = 0.3
 STORAGE_VERSION = 1
+# Bumped when address parsing changes, so empty results are looked up again.
+ADDRESS_PARSER = 2
 
 
 class SrvaFeed:
@@ -210,7 +212,12 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
             return
         if self._addresses is None:
             stored = await self._store.async_load() or {}
-            self._addresses = {str(k): str(v) for k, v in stored.get("addresses", {}).items()}
+            self._addresses = {
+                str(k): str(v)
+                for k, v in stored.get("addresses", {}).items()
+                # Before 0.5.4 every lookup was wrongly saved as "no address": retry them.
+                if v or stored.get("parser") == ADDRESS_PARSER
+            }
         current = {i.accident.id for i in items}
         for acc_id in list(self._addresses):
             if acc_id not in current:
@@ -244,7 +251,9 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
             self._addresses[acc.id] = address or ""
             if index + 1 < len(items):
                 await asyncio.sleep(GEOCODE_PAUSE)
-        self._store.async_delay_save(lambda: {"addresses": dict(self._addresses or {})}, 10)
+        self._store.async_delay_save(
+            lambda: {"parser": ADDRESS_PARSER, "addresses": dict(self._addresses or {})}, 10
+        )
         return True
 
     async def _async_geocode_background(self, items: list[Nearby]) -> None:

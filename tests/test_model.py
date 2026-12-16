@@ -105,7 +105,36 @@ def test_parse_address() -> None:
     assert parse_address(label) == "Vanha Porvoontie 7"
     no_number = {"features": [{"properties": {"katunimi": "Metsätie"}}]}
     assert parse_address(no_number) == "Metsätie"
-    far = {"features": [{"properties": {"katunimi": "Kaukotie", "distance": 2.0}}]}
+    far = {"features": [{"properties": {"katunimi": "Kaukotie", "distance": 732.0}}]}
     assert parse_address(far) is None
+
+
+def test_parse_address_live_mml_shape() -> None:
+    """Real MML answer (2026-12-16): one feature per source, distance in metres."""
+    from custom_components.srva.geocode import parse_address
+
+    payload = {
+        "features": [
+            {
+                "properties": {
+                    "source": "interpolated-road-addresses",
+                    "distance": 132.6,
+                    "label": "Jousikatu 1 (Hyvinkää)",
+                    "osoite.Osoite.katunimi": "Jousikatu",
+                    "osoite.Osoite.katunumero": "1",
+                }
+            },
+            {
+                "properties": {
+                    "source": "addresses",
+                    "distance": 60.2,
+                    "label": "Jousikatu 2 (Hyvinkää)",
+                    "osoite.Osoite.katunimi": "Jousikatu",
+                    "osoite.Osoite.katunumero": "2",
+                }
+            },
+        ]
+    }
+    assert parse_address(payload) == "Jousikatu 2"
     assert parse_address({"features": []}) is None
     assert parse_address(None) is None
