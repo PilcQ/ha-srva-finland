@@ -1,21 +1,53 @@
-name: Release check
+name: Release
 
+# Push a tag vX.Y.Z to publish a release (notes from .github/release-notes/vX.Y.Z.md),
+# or publish a release by hand in GitHub: either way srva.zip (the integration,
+# card included) and srva-card.js are attached, so the Marketplace counts downloads.
 on:
+  push:
+    tags: ["v*"]
   release:
     types: [published]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  version:
-    name: Tag matches manifest version
+  release:
+    name: Build and attach release files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Compare tag and manifest
+      - name: Check manifest version matches the tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          manifest=$(jq -r .version custom_components/srva/manifest.json)
-          echo "tag=$tag manifest=$manifest"
-          test "$tag" = "$manifest"
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION=$(jq -r .version custom_components/srva/manifest.json)
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $VERSION"
+            exit 1
+          fi
+      - name: Build release files
+        run: |
+          cd custom_components/srva
+          zip -r "$GITHUB_WORKSPACE/srva.zip" . -x '__pycache__/*' '*/__pycache__/*'
+          cp frontend/srva-card.js "$GITHUB_WORKSPACE/srva-card.js"
+      - name: Create the release from the tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" srva.zip srva-card.js --clobber
+            exit 0
+          fi
+          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
+          PRE=""
+          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" srva.zip srva-card.js \
+            --title "$GITHUB_REF_NAME" --verify-tag $PRE "${ARGS[@]}"
+      - name: Attach to a release published by hand
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" srva.zip srva-card.js --clobber

@@ -1,5 +1,8 @@
 {
   "name": "SRVA Finland",
   "homeassistant": "2025.3.0",
-  "render_readme": true
+  "render_readme": true,
+  "country": ["FI"],
+  "zip_release": true,
+  "filename": "srva.zip"
 }
