@@ -140,6 +140,7 @@ async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     latest = hass.states.get("sensor.koti_latest_accident")
     assert latest.state == "White-tailed deer (traffic) – 3.4 km"
     assert latest.attributes["species"] == "white_tailed_deer"
+    assert latest.attributes["entity_picture"] == "/srva/icons/latest_white_tailed_deer.svg"
     assert latest.attributes["specimens"] == [{"age": "YOUNG", "gender": "FEMALE"}]
     assert hass.states.get("sensor.koti_latest_accident_distance").state == "3.4"
     assert hass.states.get("sensor.koti_latest_accident_time").state == (

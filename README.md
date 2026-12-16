@@ -94,7 +94,7 @@ The chip in the corner is red (*Elevated risk*) or green (*Normal*). Each specie
 <p align="center"><img src="https://raw.githubusercontent.com/PilcQ/ha-srva-finland/main/images/map.png" alt="Wildlife accidents as animal pins on the Home Assistant map" width="703"></p>
 <p align="center"><sub>Example pins with made-up accidents. Map © OpenStreetMap contributors.</sub></p>
 
-Each accident is a pin with an animal picture of the species (moose, deer, roe deer, wild boar…) and a coloured ring, so you see at a glance what has been hit and where. Tap a pin for the species, time, distance and address. Add the pins to a dashboard with the built-in Map card:
+Each accident is a pin with an animal picture of the species (moose, deer, roe deer, wild boar…) and a coloured ring, so you see at a glance what has been hit and where. The **latest accident** sensor shows on the map with a red ring and an exclamation mark. Tap a pin for the species, time, distance and address. Add the pins to a dashboard with the built-in Map card:
 
 ```yaml
 type: map

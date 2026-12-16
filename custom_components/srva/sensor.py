@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SrvaConfigEntry, SrvaCoordinator, SrvaData, accident_attributes
 from .entity import SrvaEntity
+from .frontend import icon_url
 from .model import Nearby, describe
 
 LIST_LIMIT = 10
@@ -29,6 +30,7 @@ class SrvaSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[SrvaCoordinator, SrvaData], Any]
     attrs_fn: Callable[[SrvaCoordinator, SrvaData], dict[str, Any]] | None = None
+    picture_fn: Callable[[SrvaData], str | None] | None = None
 
 
 def _recent(c: SrvaCoordinator, d: SrvaData, items: list[Nearby]) -> dict[str, Any]:
@@ -70,6 +72,10 @@ SENSORS: tuple[SrvaSensorDescription, ...] = (
         key="latest_accident",
         value_fn=lambda c, d: describe(d.latest, c.language) if d.latest else None,
         attrs_fn=_latest_attrs,
+        # On the map: the animal with a red ring and an exclamation mark.
+        picture_fn=lambda d: (
+            icon_url(f"latest_{d.latest.accident.species_key}") if d.latest else None
+        ),
     ),
     SrvaSensorDescription(
         key="latest_accident_time",
@@ -114,3 +120,9 @@ class SrvaSensor(SrvaEntity, SensorEntity):
         if self.entity_description.attrs_fn is None:
             return None
         return self.entity_description.attrs_fn(self.coordinator, self.coordinator.data)
+
+    @property
+    def entity_picture(self) -> str | None:
+        if self.entity_description.picture_fn is None:
+            return None
+        return self.entity_description.picture_fn(self.coordinator.data)
