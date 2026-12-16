@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Seuranta-alue",
+        "description": "Suomen riistakeskuksen kirjaamat riistaeläinten liikenne- ja junaonnettomuudet (SRVA) alueen lähellä.",
+        "data": {
+          "name": "Nimi",
+          "location": "Sijainti ja säde",
+          "species": "Eläinlajit",
+          "map_days": "Kartalla näytettävät päivät",
+          "risk_threshold": "Kohonneen riskin raja"
+        },
+        "data_description": {
+          "name": "Esimerkiksi Koti tai Mökki.",
+          "location": "Alueen keskipiste ja säde (1–100 km). Oletuksena kotisijaintisi.",
+          "species": "Vain näihin lajeihin liittyvät onnettomuudet lasketaan.",
+          "map_days": "Näin monen viimeisimmän päivän onnettomuudet näkyvät nastoina kartalla.",
+          "risk_threshold": "Kohonneen riskin anturi menee päälle hämärän ja aamuhämärän aikaan, kun alueella on ollut vähintään näin monta onnettomuutta viimeisen 7 vuorokauden aikana."
+        }
+      }
+    },
+    "error": {
+      "invalid_radius": "Säteen pitää olla 1–100 km.",
+      "no_species": "Valitse vähintään yksi laji."
+    },
+    "abort": {
+      "already_configured": "Tätä sijaintia seurataan jo.",
+      "single_instance_allowed": "SRVA Finland on jo asennettu. Useamman alueen tuki on tulossa (roadmap)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Seuranta-alueen asetukset",
+        "data": {
+          "location": "Sijainti ja säde",
+          "species": "Eläinlajit",
+          "map_days": "Kartalla näytettävät päivät",
+          "risk_threshold": "Kohonneen riskin raja"
+        },
+        "data_description": {
+          "location": "Alueen keskipiste ja säde (1–100 km). Oletuksena kotisijaintisi.",
+          "species": "Vain näihin lajeihin liittyvät onnettomuudet lasketaan.",
+          "map_days": "Näin monen viimeisimmän päivän onnettomuudet näkyvät nastoina kartalla.",
+          "risk_threshold": "Kohonneen riskin anturi menee päälle hämärän ja aamuhämärän aikaan, kun alueella on ollut vähintään näin monta onnettomuutta viimeisen 7 vuorokauden aikana."
+        }
+      }
+    },
+    "error": {
+      "invalid_radius": "Säteen pitää olla 1–100 km.",
+      "no_species": "Valitse vähintään yksi laji."
+    }
+  },
+  "selector": {
+    "species": {
+      "options": {
+        "moose": "Hirvi",
+        "white_tailed_deer": "Valkohäntäpeura",
+        "roe_deer": "Metsäkauris",
+        "fallow_deer": "Kuusipeura",
+        "wild_forest_reindeer": "Metsäpeura",
+        "wild_boar": "Villisika"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "accidents_7d": {
+        "name": "Onnettomuudet (7 vrk)",
+        "unit_of_measurement": "onnettomuutta"
+      },
+      "accidents_30d": {
+        "name": "Onnettomuudet (30 vrk)",
+        "unit_of_measurement": "onnettomuutta"
+      },
+      "latest_accident": {
+        "name": "Viimeisin onnettomuus"
+      },
+      "latest_accident_time": {
+        "name": "Viimeisimmän onnettomuuden aika"
+      },
+      "latest_accident_distance": {
+        "name": "Viimeisimmän onnettomuuden etäisyys"
+      }
+    },
+    "binary_sensor": {
+      "elevated_risk": {
+        "name": "Kohonnut onnettomuusriski"
+      }
+    }
+  }
+}

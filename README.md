@@ -1,0 +1,136 @@
+# SRVA Finland for Home Assistant
+
+[![Validate](https://github.com/PilcQ/ha-srva-finland/actions/workflows/validate.yml/badge.svg)](https://github.com/PilcQ/ha-srva-finland/actions/workflows/validate.yml)
+[![Tests](https://github.com/PilcQ/ha-srva-finland/actions/workflows/tests.yml/badge.svg)](https://github.com/PilcQ/ha-srva-finland/actions/workflows/tests.yml)
+[![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-srva-finland&category=integration)
+[![Release](https://img.shields.io/github/v/release/PilcQ/ha-srva-finland)](https://github.com/PilcQ/ha-srva-finland/releases)
+[![License](https://img.shields.io/github/license/PilcQ/ha-srva-finland)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![Installations](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installations&query=%24.srva.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/)
+[![Last commit](https://img.shields.io/github/last-commit/PilcQ/ha-srva-finland)](https://github.com/PilcQ/ha-srva-finland/commits/main)
+[![Issues](https://img.shields.io/github/issues/PilcQ/ha-srva-finland)](https://github.com/PilcQ/ha-srva-finland/issues)
+[![Stars](https://img.shields.io/github/stars/PilcQ/ha-srva-finland?style=flat)](https://github.com/PilcQ/ha-srva-finland/stargazers)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+Know where moose, deer and wild boar have been hit on the roads and railways near you. Every wildlife accident that the Finnish game management (SRVA) records in Oma riista appears as a pin on your Home Assistant map, with counts for the last 7 and 30 days, the latest accident and an **elevated-risk** warning for dusk and dawn. Data comes from the Finnish Wildlife Agency's [open SRVA data](https://riista.fi/riistakeskus/selosteet-kayttoehdot-ja-avoimuus/avoin-data/), usually within an hour or two of the accident. No API key needed.
+
+> 🇫🇮 **Suomeksi:** Näe, missä lähelläsi on sattunut hirvi-, peura- ja villisikakolareita. Jokainen Oma riistaan kirjattu SRVA-riistaonnettomuus näkyy nastana Home Assistantin kartalla, ja lisäksi saat 7 ja 30 vuorokauden määrät, viimeisimmän onnettomuuden sekä kohonneen riskin varoituksen hämärän aikaan. Tiedot tulevat Suomen riistakeskuksen avoimesta datasta, eikä API-avainta tarvita. Käyttöliittymä on suomeksi, ruotsiksi ja englanniksi.
+
+## Features
+
+- **Map pins** (`geo_location`) for each accident in your area, shown automatically on the Map card with species, type, time and distance.
+- **Counts** for the last 7 and 30 days, with a list of the latest accidents as attributes.
+- **Latest accident**, for example *Valkohäntäpeura (kolari) – 3,4 km*, with its time and distance as separate sensors.
+- **Elevated accident risk** binary sensor: on at dusk and dawn when the area has had at least N accidents in the last 7 days.
+- **`srva_new_accident` event** for every new accident in your area, for instant notifications.
+- **Your choice of area and species:** centre (defaults to your home), radius 1–100 km, and any of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar.
+- **Languages:** Finnish, Swedish and English.
+
+## Installation
+
+### Marketplace (recommended)
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-srva-finland&category=integration)
+
+1. Click the button above, or open **Settings → Marketplace** and search for **SRVA Finland**.
+2. Install it and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/srva` into your Home Assistant `config/custom_components` folder and restart.
+
+## Configuration
+
+[![Add the integration to your Home Assistant.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=srva)
+
+1. Go to **Settings → Devices & services → Add integration → SRVA Finland**.
+2. Name the area (for example *Koti*), move the pin and drag the circle to set the radius (default 15 km).
+3. Pick the species, how many days of accidents to show on the map (default 7) and the elevated-risk threshold (default 2 accidents in 7 days).
+
+Change these later under **Configure**. Version 1 follows one area; several areas (home and cottage) are on the [roadmap](ROADMAP.md).
+
+## Entities
+
+| Entity | State | Main attributes |
+| --- | --- | --- |
+| Accidents (7 days) | count | `radius_km`, `accidents` (latest 10) |
+| Accidents (30 days) | count | `radius_km`, `accidents` (latest 10) |
+| Latest accident | *Hirvi (kolari) – 4,2 km* | `time`, `species`, `event_type`, `amount`, `distance_km`, `specimens` |
+| Latest accident time | timestamp | |
+| Latest accident distance | km | |
+| Elevated accident risk | on / off | `accidents_7d`, `threshold`, `twilight`, `sun_elevation` |
+| Map pins (`geo_location.*`) | distance in km | `species`, `event_type`, `time`, `amount`, `area` |
+
+**Elevated risk:** "dusk or dawn" means the sun is between 12° below and 6° above the horizon at the area's centre, when moose and deer accidents peak. In southern Finland in December that covers most of the short day.
+
+Data is checked every 20 minutes. One download serves every area.
+
+## Automation examples
+
+Notify when a moose or deer is hit near home:
+
+```yaml
+alias: Wildlife accident nearby
+triggers:
+  - trigger: event
+    event_type: srva_new_accident
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.distance_km <= 10 }}"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: Riistakolari lähellä
+      message: "{{ trigger.event.data.description }}"
+```
+
+Morning reminder before the commute when the risk is up:
+
+```yaml
+alias: Drive carefully this morning
+triggers:
+  - trigger: time
+    at: "06:45:00"
+conditions:
+  - condition: numeric_state
+    entity_id: sensor.koti_accidents_7_days
+    above: 1
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: >
+        {{ states('sensor.koti_accidents_7_days') }} wildlife accidents near home in the last week.
+        Latest: {{ states('sensor.koti_latest_accident') }}.
+```
+
+Show the pins on a dashboard:
+
+```yaml
+type: map
+geo_location_sources:
+  - srva
+hours_to_show: 168
+```
+
+Event data: `srva_new_accident` has `entry_id`, `area`, `id`, `time`, `species`, `species_name`, `event_type`, `event_name`, `amount`, `distance_km`, `latitude`, `longitude`, `specimens`, `description`.
+
+## What the data covers
+
+The public export contains **approved traffic and railway accidents** of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar since 2017. Large carnivores (bear, wolf, lynx, wolverine), chasing animals away from homes and injured animals are not in the public data. See [docs/API.md](docs/API.md) for details.
+
+## Roadmap
+
+Several monitored areas, a large-carnivore provider and other countries. See [ROADMAP.md](ROADMAP.md).
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+## Support
+
+If this integration helps you drive more safely, you can support its development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+- Questions and bugs: [GitHub issues](https://github.com/PilcQ/ha-srva-finland/issues)
+- Data: Suomen riistakeskus, Oma riista, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This integration is not affiliated with the Finnish Wildlife Agency.

@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bevakat område",
+        "description": "Viltolyckor i trafiken (SRVA) som Finlands viltcentral registrerat nära området.",
+        "data": {
+          "name": "Namn",
+          "location": "Plats och radie",
+          "species": "Arter",
+          "map_days": "Dagar som visas på kartan",
+          "risk_threshold": "Gräns för förhöjd risk"
+        },
+        "data_description": {
+          "name": "Till exempel Hem eller Stuga.",
+          "location": "Områdets mittpunkt och radie (1–100 km). Standard är din hemposition.",
+          "species": "Endast olyckor med dessa arter räknas.",
+          "map_days": "Olyckor från så många senaste dagar visas som nålar på kartan.",
+          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen."
+        }
+      }
+    },
+    "error": {
+      "invalid_radius": "Radien måste vara 1–100 km.",
+      "no_species": "Välj minst en art."
+    },
+    "abort": {
+      "already_configured": "Denna plats bevakas redan.",
+      "single_instance_allowed": "SRVA Finland är redan konfigurerat. Stöd för flera områden finns på färdplanen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Inställningar för bevakat område",
+        "data": {
+          "location": "Plats och radie",
+          "species": "Arter",
+          "map_days": "Dagar som visas på kartan",
+          "risk_threshold": "Gräns för förhöjd risk"
+        },
+        "data_description": {
+          "location": "Områdets mittpunkt och radie (1–100 km). Standard är din hemposition.",
+          "species": "Endast olyckor med dessa arter räknas.",
+          "map_days": "Olyckor från så många senaste dagar visas som nålar på kartan.",
+          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen."
+        }
+      }
+    },
+    "error": {
+      "invalid_radius": "Radien måste vara 1–100 km.",
+      "no_species": "Välj minst en art."
+    }
+  },
+  "selector": {
+    "species": {
+      "options": {
+        "moose": "Älg",
+        "white_tailed_deer": "Vitsvanshjort",
+        "roe_deer": "Rådjur",
+        "fallow_deer": "Dovhjort",
+        "wild_forest_reindeer": "Skogsren",
+        "wild_boar": "Vildsvin"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "accidents_7d": {
+        "name": "Olyckor (7 dygn)",
+        "unit_of_measurement": "olyckor"
+      },
+      "accidents_30d": {
+        "name": "Olyckor (30 dygn)",
+        "unit_of_measurement": "olyckor"
+      },
+      "latest_accident": {
+        "name": "Senaste olycka"
+      },
+      "latest_accident_time": {
+        "name": "Tid för senaste olycka"
+      },
+      "latest_accident_distance": {
+        "name": "Avstånd till senaste olycka"
+      }
+    },
+    "binary_sensor": {
+      "elevated_risk": {
+        "name": "Förhöjd olycksrisk"
+      }
+    }
+  }
+}

@@ -1,0 +1,243 @@
+"""Integration tests: config flow, setup, entities, events and options."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant import config_entries
+from homeassistant.const import CONF_LATITUDE, CONF_LOCATION, CONF_LONGITUDE, CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.srva.const import (
+    API_URL,
+    CONF_MAP_DAYS,
+    CONF_RADIUS,
+    CONF_RISK_THRESHOLD,
+    CONF_SPECIES,
+    DEFAULT_SPECIES,
+    DOMAIN,
+    EVENT_NEW_ACCIDENT,
+    UPDATE_INTERVAL,
+)
+
+from .conftest import HOME_LAT, HOME_LON, make_accident
+
+ACCIDENTS = [
+    make_accident(
+        1,
+        "2026-12-16T08:00:00+02:00",
+        north_m=3400,
+        specimens=[{"age": "YOUNG", "gender": "FEMALE"}],
+    ),
+    make_accident(2, "2026-12-14T19:00:00+02:00", east_m=-5000, species=47503),
+    make_accident(3, "2026-12-01T07:00:00+02:00", north_m=-8000, species=47507),
+    make_accident(4, "2026-12-15T07:00:00+02:00", north_m=60000),  # outside radius
+]
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch) -> None:
+    monkeypatch.setattr("custom_components.srva.api.RETRY_DELAY", 0)
+
+
+@pytest.fixture
+def frozen(freezer: FrozenDateTimeFactory, hass: HomeAssistant) -> FrozenDateTimeFactory:
+    # 15:30 in Helsinki: the sun is just below the horizon in December.
+    freezer.move_to(datetime(2026, 12, 16, 13, 30, tzinfo=dt_util.UTC))
+    hass.config.latitude = HOME_LAT
+    hass.config.longitude = HOME_LON
+    return freezer
+
+
+def mock_api(aioclient_mock: AiohttpClientMocker, accidents: list[dict]) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, params={"calendarYear": "2026"}, json=accidents)
+
+
+def options(**overrides) -> dict:
+    return {
+        CONF_LATITUDE: HOME_LAT,
+        CONF_LONGITUDE: HOME_LON,
+        CONF_RADIUS: 15.0,
+        CONF_SPECIES: list(DEFAULT_SPECIES),
+        CONF_MAP_DAYS: 7,
+        CONF_RISK_THRESHOLD: 2,
+        **overrides,
+    }
+
+
+async def _setup(hass: HomeAssistant, **overrides) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Koti", data={}, options=options(**overrides), unique_id="x"
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_config_flow(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+
+    form = {
+        CONF_NAME: "Mökki",
+        CONF_LOCATION: {CONF_LATITUDE: HOME_LAT, CONF_LONGITUDE: HOME_LON, CONF_RADIUS: 0},
+        CONF_SPECIES: ["moose"],
+        CONF_MAP_DAYS: 7,
+        CONF_RISK_THRESHOLD: 3,
+    }
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_LOCATION: "invalid_radius"}
+
+    form[CONF_LOCATION] = {CONF_LATITUDE: HOME_LAT, CONF_LONGITUDE: HOME_LON, CONF_RADIUS: 20000}
+    form[CONF_SPECIES] = []
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+    assert result["errors"] == {CONF_SPECIES: "no_species"}
+
+    form[CONF_SPECIES] = ["moose"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Mökki"
+    assert result["options"][CONF_RADIUS] == 20.0
+    assert result["options"][CONF_SPECIES] == ["moose"]
+    await hass.async_block_till_done()
+
+    # v1 supports one area; more areas are on the roadmap.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "single_instance_allowed"
+
+
+async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    await _setup(hass)
+
+    assert hass.states.get("sensor.koti_accidents_7_days").state == "2"
+    week = hass.states.get("sensor.koti_accidents_7_days").attributes["accidents"]
+    assert [a["id"] for a in week] == ["1", "2"]
+    assert hass.states.get("sensor.koti_accidents_30_days").state == "3"
+
+    latest = hass.states.get("sensor.koti_latest_accident")
+    assert latest.state == "White-tailed deer (traffic) – 3.4 km"
+    assert latest.attributes["species"] == "white_tailed_deer"
+    assert latest.attributes["specimens"] == [{"age": "YOUNG", "gender": "FEMALE"}]
+    assert hass.states.get("sensor.koti_latest_accident_distance").state == "3.4"
+    assert hass.states.get("sensor.koti_latest_accident_time").state == (
+        "2026-12-16T06:00:00+00:00"
+    )
+
+    risk = hass.states.get("binary_sensor.koti_elevated_accident_risk")
+    assert risk.state == "on"
+    assert risk.attributes["twilight"] is True
+    assert risk.attributes["accidents_7d"] == 2
+
+    pins = hass.states.async_all("geo_location")
+    assert len(pins) == 2  # accident 3 is older than the 7 map days
+    pin = next(p for p in pins if p.attributes["id"] == "2")
+    assert pin.attributes["source"] == "srva"
+    assert pin.attributes["species"] == "moose"
+    assert float(pin.state) == pytest.approx(5.0, abs=0.05)
+
+
+async def test_finnish_text(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    hass.config.language = "fi"
+    mock_api(aioclient_mock, ACCIDENTS)
+    await _setup(hass)
+    states = [s for s in hass.states.async_all("sensor") if "Valkohäntäpeura" in s.state]
+    assert [s.state for s in states] == ["Valkohäntäpeura (kolari) – 3,4 km"]
+
+
+async def test_update_events_and_pins(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock
+) -> None:
+    mock_api(aioclient_mock, ACCIDENTS[1:])
+    await _setup(hass)
+    events = async_capture_events(hass, EVENT_NEW_ACCIDENT)
+    assert len(hass.states.async_all("geo_location")) == 1
+
+    mock_api(aioclient_mock, ACCIDENTS)
+    frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert len(events) == 1
+    assert events[0].data["id"] == "1"
+    assert events[0].data["area"] == "Koti"
+    assert events[0].data["description"] == "White-tailed deer (traffic) – 3.4 km"
+    assert len(hass.states.async_all("geo_location")) == 2
+
+    # Accidents that drop out of the window are removed from the map.
+    mock_api(aioclient_mock, [])
+    frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.async_all("geo_location") == []
+    assert hass.states.get("sensor.koti_latest_accident").state == "unknown"
+
+
+async def test_no_risk_at_night_or_below_threshold(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock
+) -> None:
+    frozen.move_to(datetime(2026, 12, 16, 21, 0, tzinfo=dt_util.UTC))
+    mock_api(aioclient_mock, ACCIDENTS)
+    entry = await _setup(hass)
+    risk = hass.states.get("binary_sensor.koti_elevated_accident_risk")
+    assert risk.state == "off"
+    assert risk.attributes["twilight"] is False
+
+    frozen.move_to(datetime(2026, 12, 16, 13, 30, tzinfo=dt_util.UTC))
+    hass.config_entries.async_update_entry(entry, options=options(**{CONF_RISK_THRESHOLD: 5}))
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.koti_elevated_accident_risk").state == "off"
+
+
+async def test_options_flow(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    entry = await _setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_LOCATION: {CONF_LATITUDE: HOME_LAT, CONF_LONGITUDE: HOME_LON, CONF_RADIUS: 4000},
+            CONF_SPECIES: ["white_tailed_deer"],
+            CONF_MAP_DAYS: 30,
+            CONF_RISK_THRESHOLD: 1,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[CONF_RADIUS] == 4.0
+    assert hass.states.get("sensor.koti_accidents_30_days").state == "1"
+
+
+async def test_api_down(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    aioclient_mock.get(API_URL, params={"calendarYear": "2026"}, status=503)
+    entry = MockConfigEntry(domain=DOMAIN, title="Koti", data={}, options=options())
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is config_entries.ConfigEntryState.SETUP_RETRY
+
+
+async def test_unload(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    entry = await _setup(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is config_entries.ConfigEntryState.NOT_LOADED

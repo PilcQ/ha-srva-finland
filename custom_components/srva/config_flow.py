@@ -1,0 +1,150 @@
+"""Config flow for the SRVA Finland integration."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.const import CONF_LATITUDE, CONF_LOCATION, CONF_LONGITUDE, CONF_NAME
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    LocationSelector,
+    LocationSelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
+import voluptuous as vol
+
+from .const import (
+    CONF_MAP_DAYS,
+    CONF_RADIUS,
+    CONF_RISK_THRESHOLD,
+    CONF_SPECIES,
+    DEFAULT_MAP_DAYS,
+    DEFAULT_RADIUS_KM,
+    DEFAULT_RISK_THRESHOLD,
+    DEFAULT_SPECIES,
+    DOMAIN,
+)
+from .coordinator import SrvaConfigEntry
+
+MIN_RADIUS_KM = 1
+MAX_RADIUS_KM = 100
+
+
+def _schema(defaults: dict[str, Any], *, with_name: bool) -> vol.Schema:
+    fields: dict[Any, Any] = {}
+    if with_name:
+        fields[vol.Required(CONF_NAME, default=defaults[CONF_NAME])] = TextSelector()
+    fields.update(
+        {
+            vol.Required(
+                CONF_LOCATION,
+                default={
+                    CONF_LATITUDE: defaults[CONF_LATITUDE],
+                    CONF_LONGITUDE: defaults[CONF_LONGITUDE],
+                    CONF_RADIUS: defaults[CONF_RADIUS] * 1000,
+                },
+            ): LocationSelector(LocationSelectorConfig(radius=True, icon="mdi:paw")),
+            vol.Required(CONF_SPECIES, default=defaults[CONF_SPECIES]): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(DEFAULT_SPECIES),
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                    translation_key=CONF_SPECIES,
+                )
+            ),
+            vol.Required(CONF_MAP_DAYS, default=defaults[CONF_MAP_DAYS]): NumberSelector(
+                NumberSelectorConfig(min=1, max=30, step=1, mode=NumberSelectorMode.SLIDER)
+            ),
+            vol.Required(
+                CONF_RISK_THRESHOLD, default=defaults[CONF_RISK_THRESHOLD]
+            ): NumberSelector(
+                NumberSelectorConfig(min=1, max=50, step=1, mode=NumberSelectorMode.BOX)
+            ),
+        }
+    )
+    return vol.Schema(fields)
+
+
+def _options(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Validate the form; return (options, errors)."""
+    errors: dict[str, str] = {}
+    loc = user_input[CONF_LOCATION]
+    radius_m = loc.get(CONF_RADIUS)
+    radius_km = round(float(DEFAULT_RADIUS_KM * 1000 if radius_m is None else radius_m) / 1000, 1)
+    if not MIN_RADIUS_KM <= radius_km <= MAX_RADIUS_KM:
+        errors[CONF_LOCATION] = "invalid_radius"
+    if not user_input.get(CONF_SPECIES):
+        errors[CONF_SPECIES] = "no_species"
+    return (
+        {
+            CONF_LATITUDE: round(float(loc[CONF_LATITUDE]), 5),
+            CONF_LONGITUDE: round(float(loc[CONF_LONGITUDE]), 5),
+            CONF_RADIUS: radius_km,
+            CONF_SPECIES: list(user_input.get(CONF_SPECIES, [])),
+            CONF_MAP_DAYS: int(user_input[CONF_MAP_DAYS]),
+            CONF_RISK_THRESHOLD: int(user_input[CONF_RISK_THRESHOLD]),
+        },
+        errors,
+    )
+
+
+class SrvaConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Set up one monitored area."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        defaults = {
+            CONF_NAME: self.hass.config.location_name or "Koti",
+            CONF_LATITUDE: self.hass.config.latitude,
+            CONF_LONGITUDE: self.hass.config.longitude,
+            CONF_RADIUS: DEFAULT_RADIUS_KM,
+            CONF_SPECIES: list(DEFAULT_SPECIES),
+            CONF_MAP_DAYS: DEFAULT_MAP_DAYS,
+            CONF_RISK_THRESHOLD: DEFAULT_RISK_THRESHOLD,
+        }
+        if user_input is not None:
+            options, errors = _options(user_input)
+            if not errors:
+                await self.async_set_unique_id(
+                    f"{options[CONF_LATITUDE]:.3f},{options[CONF_LONGITUDE]:.3f}"
+                )
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=str(user_input[CONF_NAME]).strip() or defaults[CONF_NAME],
+                    data={},
+                    options=options,
+                )
+            defaults.update(options, **{CONF_NAME: user_input[CONF_NAME]})
+        return self.async_show_form(
+            step_id="user", data_schema=_schema(defaults, with_name=True), errors=errors
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: SrvaConfigEntry) -> OptionsFlow:
+        return SrvaOptionsFlow()
+
+
+class SrvaOptionsFlow(OptionsFlow):
+    """Change the location, radius, species and thresholds of an area."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        defaults = dict(self.config_entry.options)
+        if user_input is not None:
+            options, errors = _options(user_input)
+            if not errors:
+                return self.async_create_entry(data=options)
+            defaults.update(options)
+        return self.async_show_form(
+            step_id="init", data_schema=_schema(defaults, with_name=False), errors=errors
+        )

@@ -1,0 +1,113 @@
+"""Sensors for the SRVA Finland integration."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import UnitOfLength
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import SrvaConfigEntry, SrvaCoordinator, SrvaData, accident_attributes
+from .entity import SrvaEntity
+from .model import Nearby, describe
+
+LIST_LIMIT = 10
+
+
+@dataclass(frozen=True, kw_only=True)
+class SrvaSensorDescription(SensorEntityDescription):
+    """Describes an SRVA sensor."""
+
+    value_fn: Callable[[SrvaCoordinator, SrvaData], Any]
+    attrs_fn: Callable[[SrvaCoordinator, SrvaData], dict[str, Any]] | None = None
+
+
+def _recent(c: SrvaCoordinator, items: list[Nearby]) -> dict[str, Any]:
+    lang = c.language
+    return {
+        "radius_km": c.radius_km,
+        "accidents": [
+            {"description": describe(i, lang), **accident_attributes(i, lang)}
+            for i in items[:LIST_LIMIT]
+        ],
+    }
+
+
+def _week(d: SrvaData) -> list[Nearby]:
+    return d.last_30d[: d.count_7d]
+
+
+def _latest_attrs(c: SrvaCoordinator, d: SrvaData) -> dict[str, Any]:
+    return accident_attributes(d.latest, c.language) if d.latest else {}
+
+
+SENSORS: tuple[SrvaSensorDescription, ...] = (
+    SrvaSensorDescription(
+        key="accidents_7d",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda c, d: d.count_7d,
+        attrs_fn=lambda c, d: _recent(c, _week(d)),
+    ),
+    SrvaSensorDescription(
+        key="accidents_30d",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda c, d: len(d.last_30d),
+        attrs_fn=lambda c, d: _recent(c, d.last_30d),
+    ),
+    SrvaSensorDescription(
+        key="latest_accident",
+        value_fn=lambda c, d: describe(d.latest, c.language) if d.latest else None,
+        attrs_fn=_latest_attrs,
+    ),
+    SrvaSensorDescription(
+        key="latest_accident_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda c, d: d.latest.accident.time if d.latest else None,
+    ),
+    SrvaSensorDescription(
+        key="latest_accident_distance",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        suggested_display_precision=1,
+        value_fn=lambda c, d: d.latest.distance if d.latest else None,
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: SrvaConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up SRVA sensors."""
+    coordinator = entry.runtime_data
+    async_add_entities(SrvaSensor(coordinator, desc) for desc in SENSORS)
+
+
+class SrvaSensor(SrvaEntity, SensorEntity):
+    """A sensor of one monitored area."""
+
+    entity_description: SrvaSensorDescription
+
+    def __init__(self, coordinator: SrvaCoordinator, description: SrvaSensorDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> Any:
+        return self.entity_description.value_fn(self.coordinator, self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator, self.coordinator.data)

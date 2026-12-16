@@ -1,0 +1,29 @@
+{
+  "entity": {
+    "sensor": {
+      "accidents_7d": {
+        "default": "mdi:paw"
+      },
+      "accidents_30d": {
+        "default": "mdi:calendar-month"
+      },
+      "latest_accident": {
+        "default": "mdi:car-emergency"
+      },
+      "latest_accident_time": {
+        "default": "mdi:clock-alert-outline"
+      },
+      "latest_accident_distance": {
+        "default": "mdi:map-marker-distance"
+      }
+    },
+    "binary_sensor": {
+      "elevated_risk": {
+        "default": "mdi:shield-check",
+        "state": {
+          "on": "mdi:alert"
+        }
+      }
+    }
+  }
+}

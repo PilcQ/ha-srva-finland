@@ -1,0 +1,15 @@
+{
+  "domain": "srva",
+  "name": "SRVA Finland",
+  "codeowners": [
+    "@PilcQ"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/PilcQ/ha-srva-finland",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/PilcQ/ha-srva-finland/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
