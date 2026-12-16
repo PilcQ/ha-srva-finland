@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -224,11 +224,14 @@ const STYLE = `
   .latest .what { font-weight: 500; }
   .section { margin-top: 12px; }
   .section .label { font-size: 0.78em; color: var(--secondary-text-color); margin-bottom: 4px; }
-  .list { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 8px; font-size: 0.88em;
+  .list { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px 8px; font-size: 0.88em;
           align-items: center; }
   .list .d { text-align: right; font-weight: 600; white-space: nowrap; }
   .list .t { text-align: right; color: var(--secondary-text-color); white-space: nowrap; }
   .pic { display: block; flex: none; }
+  .list .n { min-width: 0; }
+  .addr { font-size: 0.85em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; }
   .latest .what { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
   .empty { color: var(--secondary-text-color); }
   .footer { margin-top: 10px; font-size: 0.7em; color: var(--secondary-text-color); }
@@ -338,14 +341,14 @@ class SrvaCard extends HTMLElement {
           <div class="sub">${esc(t(l, "latest"))}</div>
           <div class="what">${speciesPic(a.species, 26)}
             ${esc(latest.state)}</div>
-          <div class="sub">${esc(formatDateTime(hass, a.time))}</div>
+          <div class="sub">${[a.address, formatDateTime(hass, a.time)].filter(Boolean).map(esc).join(" · ")}</div>
         </div>`;
       const items = (s30?.attributes?.accidents || []).slice(0, Number(this._config.list_count) || 5);
       if (this._config.show_list && items.length > 1) {
         const rows = items
           .map(
             (i) => `${speciesPic(i.species)}
-              <span>${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span></span>
+              <span class="n">${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span>${i.address ? `<div class="addr">${esc(i.address)}</div>` : ""}</span>
               <span class="d">${esc(formatNumber(hass, i.distance_km, 1))} km</span>
               <span class="t">${esc(formatDateTime(hass, i.time))}</span>`,
           )

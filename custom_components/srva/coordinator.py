@@ -14,12 +14,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .api import SrvaClient, SrvaError
 from .const import (
     CONF_MAP_DAYS,
+    CONF_MML_API_KEY,
     CONF_RADIUS,
     CONF_RISK_THRESHOLD,
     CONF_SPECIES,
@@ -35,6 +37,7 @@ from .const import (
     TWILIGHT_MIN_ELEVATION,
     UPDATE_INTERVAL,
 )
+from .geocode import GeocodeAuthError, GeocodeError, MmlGeocoder
 from .model import Accident, Nearby, describe, nearby, parse
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,6 +46,10 @@ type SrvaConfigEntry = ConfigEntry[SrvaCoordinator]
 
 # A previous year's file barely changes; refresh it at most this often.
 PREVIOUS_YEAR_MAX_AGE = timedelta(hours=12)
+# Addresses looked up inline per update; the first, larger batch runs in the background.
+INLINE_GEOCODE_LIMIT = 20
+GEOCODE_PAUSE = 0.3
+STORAGE_VERSION = 1
 
 
 class SrvaFeed:
@@ -94,6 +101,10 @@ class SrvaData:
     sun_elevation: float | None = None
     twilight: bool = False
     elevated_risk: bool = False
+    addresses: dict[str, str] = field(default_factory=dict)
+
+    def address(self, item: Nearby) -> str | None:
+        return self.addresses.get(item.accident.id) or None
 
     @property
     def latest(self) -> Nearby | None:
@@ -115,6 +126,14 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
         )
         self.feed = get_feed(hass)
         self._seen: set[str] | None = None
+        key = str(entry.options.get(CONF_MML_API_KEY) or "").strip()
+        self._geocoder = MmlGeocoder(async_get_clientsession(hass), key) if key else None
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.addresses.{entry.entry_id}"
+        )
+        self._addresses: dict[str, str] | None = None
+        self._geocode_task: asyncio.Task | None = None
+        self._last: list[Nearby] = []
 
     # --- configuration -------------------------------------------------------
 
@@ -170,7 +189,9 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
         sun = elevation(Observer(self.latitude, self.longitude), dt_util.utcnow())
         twilight = TWILIGHT_MIN_ELEVATION <= sun <= TWILIGHT_MAX_ELEVATION
 
+        await self._async_addresses(items)
         self._announce(items)
+        self._last = items
         return SrvaData(
             last_30d=items,
             count_7d=count_7d,
@@ -178,7 +199,58 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
             sun_elevation=round(sun, 1),
             twilight=twilight,
             elevated_risk=twilight and count_7d >= self.risk_threshold,
+            addresses=dict(self._addresses or {}),
         )
+
+    # --- addresses -----------------------------------------------------------
+
+    async def _async_addresses(self, items: list[Nearby]) -> None:
+        """Look up street addresses of new accidents, if an MML API key is set."""
+        if self._geocoder is None:
+            return
+        if self._addresses is None:
+            stored = await self._store.async_load() or {}
+            self._addresses = {str(k): str(v) for k, v in stored.get("addresses", {}).items()}
+        current = {i.accident.id for i in items}
+        for acc_id in list(self._addresses):
+            if acc_id not in current:
+                del self._addresses[acc_id]
+        missing = [i for i in items if i.accident.id not in self._addresses]
+        if not missing:
+            return
+        if len(missing) > INLINE_GEOCODE_LIMIT:
+            if self._geocode_task is None or self._geocode_task.done():
+                self._geocode_task = self.config_entry.async_create_background_task(
+                    self.hass, self._async_geocode_background(missing), f"{DOMAIN} addresses"
+                )
+            return
+        await self._async_geocode(missing)
+
+    async def _async_geocode(self, items: list[Nearby]) -> bool:
+        """Fill addresses; False if the lookups had to stop."""
+        assert self._geocoder is not None and self._addresses is not None
+        lang = self.language
+        for index, item in enumerate(items):
+            acc = item.accident
+            try:
+                address = await self._geocoder.async_address(acc.north, acc.east, lang)
+            except GeocodeAuthError:
+                _LOGGER.warning("The MML API key was refused; addresses are not shown")
+                self._geocoder = None
+                return False
+            except GeocodeError as err:
+                _LOGGER.debug("Address lookup failed, trying again later: %s", err)
+                return False
+            self._addresses[acc.id] = address or ""
+            if index + 1 < len(items):
+                await asyncio.sleep(GEOCODE_PAUSE)
+        self._store.async_delay_save(lambda: {"addresses": dict(self._addresses or {})}, 10)
+        return True
+
+    async def _async_geocode_background(self, items: list[Nearby]) -> None:
+        if await self._async_geocode(items) and self.data is not None:
+            self.data.addresses = dict(self._addresses or {})
+            self.async_update_listeners()
 
     def _announce(self, items: list[Nearby]) -> None:
         """Fire an event for each accident that is new since the last update."""
@@ -193,17 +265,21 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
                     {
                         "entry_id": self.config_entry.entry_id,
                         "area": self.config_entry.title,
-                        **accident_attributes(item, lang),
+                        **accident_attributes(item, lang, self._address(item)),
                         "description": describe(item, lang),
                     },
                 )
         self._seen = ids
 
+    def _address(self, item: Nearby) -> str | None:
+        return (self._addresses or {}).get(item.accident.id) or None
 
-def accident_attributes(item: Nearby, lang: str) -> dict[str, Any]:
+
+def accident_attributes(item: Nearby, lang: str, address: str | None = None) -> dict[str, Any]:
     """Attributes describing one accident, for entities and events."""
     acc = item.accident
     return {
+        "address": address,
         "id": acc.id,
         "time": acc.time.isoformat(),
         "species": acc.species_key,

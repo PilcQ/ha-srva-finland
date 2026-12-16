@@ -108,7 +108,9 @@ class SrvaAccidentEvent(CoordinatorEntity[SrvaCoordinator], GeolocationEvent):
     def extra_state_attributes(self) -> dict[str, Any]:
         if self._item is None:
             return {}
-        attrs = accident_attributes(self._item, self.coordinator.language)
+        attrs = accident_attributes(
+            self._item, self.coordinator.language, self.coordinator.data.address(self._item)
+        )
         attrs.pop("latitude")
         attrs.pop("longitude")
         attrs["area"] = self.coordinator.config_entry.title

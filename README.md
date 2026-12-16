@@ -26,6 +26,7 @@ Know where moose, deer and wild boar have been hit on the roads and railways nea
 - **Elevated accident risk** binary sensor: on at dusk and dawn when the area has had at least N accidents in the last 7 days.
 - **`srva_new_accident` event** for every new accident in your area, for instant notifications.
 - **Your choice of area and species:** centre (defaults to your home), radius 1–100 km, and any of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar.
+- **Street address** (road and number) of each accident, from the National Land Survey of Finland, with your own free API key (optional).
 - **Dashboard card included:** risk status, counts, the latest accident and a list of recent ones. It installs and registers itself together with the integration.
 - **Languages:** Finnish, Swedish and English.
 
@@ -49,6 +50,7 @@ Copy `custom_components/srva` into your Home Assistant `config/custom_components
 1. Go to **Settings → Devices & services → Add integration → SRVA Finland**.
 2. Name the area (for example *Koti*), move the pin and drag the circle to set the radius (default 15 km).
 3. Pick the species, how many days of accidents to show on the map (default 7) and the elevated-risk threshold (default 2 accidents in 7 days).
+4. Optional: paste a **National Land Survey of Finland (Maanmittauslaitos) API key** to show the road and number of each accident, for example *Hirvi (kolari) · Mäntsäläntie 12*. The key is free: see the [API key instructions](https://www.maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje). Each address is looked up once and kept, so only a few lookups a day are made.
 
 Change these later under **Configure**. Version 1 follows one area; several areas (home and cottage) are on the [roadmap](ROADMAP.md).
 
@@ -58,7 +60,7 @@ Change these later under **Configure**. Version 1 follows one area; several area
 | --- | --- | --- |
 | Accidents (7 days) | count | `radius_km`, `accidents` (latest 10) |
 | Accidents (30 days) | count | `radius_km`, `accidents` (latest 10) |
-| Latest accident | *Hirvi (kolari) – 4,2 km* | `time`, `species`, `event_type`, `amount`, `distance_km`, `specimens` |
+| Latest accident | *Hirvi (kolari) – 4,2 km* | `time`, `species`, `event_type`, `amount`, `distance_km`, `address`, `specimens` |
 | Latest accident time | timestamp | |
 | Latest accident distance | km | |
 | Elevated accident risk | on / off | `accidents_7d`, `threshold`, `twilight`, `sun_elevation` |
@@ -129,7 +131,7 @@ actions:
         Latest: {{ states('sensor.koti_latest_accident') }}.
 ```
 
-Event data: `srva_new_accident` has `entry_id`, `area`, `id`, `time`, `species`, `species_name`, `event_type`, `event_name`, `amount`, `distance_km`, `latitude`, `longitude`, `specimens`, `description`.
+Event data: `srva_new_accident` has `entry_id`, `area`, `address`, `id`, `time`, `species`, `species_name`, `event_type`, `event_name`, `amount`, `distance_km`, `latitude`, `longitude`, `specimens`, `description`.
 
 ## What the data covers
 
@@ -154,4 +156,4 @@ If this integration helps you drive more safely, you can support its development
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
 
 - Questions and bugs: [GitHub issues](https://github.com/PilcQ/ha-srva-finland/issues)
-- Data: Suomen riistakeskus, Oma riista, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This integration is not affiliated with the Finnish Wildlife Agency.
+- Data: Suomen riistakeskus, Oma riista, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Addresses: Maanmittauslaitos, [CC BY 4.0](https://www.maanmittauslaitos.fi/en/opendata-licence-cc40). This integration is not affiliated with either agency.

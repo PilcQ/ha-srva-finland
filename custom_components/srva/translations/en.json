@@ -9,14 +9,16 @@
           "location": "Location and radius",
           "species": "Species",
           "map_days": "Days shown on the map",
-          "risk_threshold": "Elevated-risk threshold"
+          "risk_threshold": "Elevated-risk threshold",
+          "mml_api_key": "National Land Survey API key (optional)"
         },
         "data_description": {
           "name": "For example Home or Cottage.",
           "location": "Centre and radius of the area (1–100 km). Defaults to your home location.",
           "species": "Only accidents involving these species are counted.",
           "map_days": "Accidents of this many latest days appear as pins on the map.",
-          "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days."
+          "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days.",
+          "mml_api_key": "Shows the road and number of each accident. Get a free key at maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje. Leave empty to skip addresses."
         }
       }
     },
@@ -37,13 +39,15 @@
           "location": "Location and radius",
           "species": "Species",
           "map_days": "Days shown on the map",
-          "risk_threshold": "Elevated-risk threshold"
+          "risk_threshold": "Elevated-risk threshold",
+          "mml_api_key": "National Land Survey API key (optional)"
         },
         "data_description": {
           "location": "Centre and radius of the area (1–100 km). Defaults to your home location.",
           "species": "Only accidents involving these species are counted.",
           "map_days": "Accidents of this many latest days appear as pins on the map.",
-          "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days."
+          "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days.",
+          "mml_api_key": "Shows the road and number of each accident. Get a free key at maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje. Leave empty to skip addresses."
         }
       }
     },

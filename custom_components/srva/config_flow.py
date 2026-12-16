@@ -17,11 +17,14 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 import voluptuous as vol
 
 from .const import (
     CONF_MAP_DAYS,
+    CONF_MML_API_KEY,
     CONF_RADIUS,
     CONF_RISK_THRESHOLD,
     CONF_SPECIES,
@@ -67,6 +70,9 @@ def _schema(defaults: dict[str, Any], *, with_name: bool) -> vol.Schema:
             ): NumberSelector(
                 NumberSelectorConfig(min=1, max=50, step=1, mode=NumberSelectorMode.BOX)
             ),
+            vol.Optional(
+                CONF_MML_API_KEY, default=defaults.get(CONF_MML_API_KEY, "")
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
         }
     )
     return vol.Schema(fields)
@@ -90,6 +96,7 @@ def _options(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]
             CONF_SPECIES: list(user_input.get(CONF_SPECIES, [])),
             CONF_MAP_DAYS: int(user_input[CONF_MAP_DAYS]),
             CONF_RISK_THRESHOLD: int(user_input[CONF_RISK_THRESHOLD]),
+            CONF_MML_API_KEY: str(user_input.get(CONF_MML_API_KEY) or "").strip(),
         },
         errors,
     )

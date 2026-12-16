@@ -31,12 +31,15 @@ class SrvaSensorDescription(SensorEntityDescription):
     attrs_fn: Callable[[SrvaCoordinator, SrvaData], dict[str, Any]] | None = None
 
 
-def _recent(c: SrvaCoordinator, items: list[Nearby]) -> dict[str, Any]:
+def _recent(c: SrvaCoordinator, d: SrvaData, items: list[Nearby]) -> dict[str, Any]:
     lang = c.language
     return {
         "radius_km": c.radius_km,
         "accidents": [
-            {"description": describe(i, lang), **accident_attributes(i, lang)}
+            {
+                "description": describe(i, lang),
+                **accident_attributes(i, lang, d.address(i)),
+            }
             for i in items[:LIST_LIMIT]
         ],
     }
@@ -47,7 +50,7 @@ def _week(d: SrvaData) -> list[Nearby]:
 
 
 def _latest_attrs(c: SrvaCoordinator, d: SrvaData) -> dict[str, Any]:
-    return accident_attributes(d.latest, c.language) if d.latest else {}
+    return accident_attributes(d.latest, c.language, d.address(d.latest)) if d.latest else {}
 
 
 SENSORS: tuple[SrvaSensorDescription, ...] = (
@@ -55,13 +58,13 @@ SENSORS: tuple[SrvaSensorDescription, ...] = (
         key="accidents_7d",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c, d: d.count_7d,
-        attrs_fn=lambda c, d: _recent(c, _week(d)),
+        attrs_fn=lambda c, d: _recent(c, d, _week(d)),
     ),
     SrvaSensorDescription(
         key="accidents_30d",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c, d: len(d.last_30d),
-        attrs_fn=lambda c, d: _recent(c, d.last_30d),
+        attrs_fn=lambda c, d: _recent(c, d, d.last_30d),
     ),
     SrvaSensorDescription(
         key="latest_accident",

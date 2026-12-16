@@ -21,6 +21,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.srva.const import (
     API_URL,
     CONF_MAP_DAYS,
+    CONF_MML_API_KEY,
     CONF_RADIUS,
     CONF_RISK_THRESHOLD,
     CONF_SPECIES,
@@ -48,6 +49,7 @@ ACCIDENTS = [
 @pytest.fixture(autouse=True)
 def fast(monkeypatch) -> None:
     monkeypatch.setattr("custom_components.srva.api.RETRY_DELAY", 0)
+    monkeypatch.setattr("custom_components.srva.coordinator.GEOCODE_PAUSE", 0)
 
 
 @pytest.fixture
@@ -257,7 +259,7 @@ async def test_card_is_served_and_registered(
     hass.data[DATA_EXTRA_MODULE_URL] = Urls()
     mock_api(aioclient_mock, ACCIDENTS)
     await _setup(hass)
-    assert card_version() == "0.3.0"
+    assert card_version() == "0.4.0"
     assert f"{CARD_URL}?v={card_version()}" in hass.data[DATA_EXTRA_MODULE_URL]
     client = await hass_client()
     resp = await client.get(CARD_URL)
@@ -266,3 +268,58 @@ async def test_card_is_served_and_registered(
     resp = await client.get("/srva/icons/wild_boar.svg")
     assert resp.status == 200
     assert "<svg" in await resp.text()
+
+
+async def test_addresses(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock
+) -> None:
+    from custom_components.srva.geocode import MML_REVERSE_URL
+
+    mock_api(aioclient_mock, ACCIDENTS[1:])
+    aioclient_mock.get(
+        MML_REVERSE_URL,
+        json={"features": [{"properties": {"katunimi": "Mäntsäläntie", "katunumero": "12"}}]},
+    )
+    await _setup(hass, **{CONF_MML_API_KEY: "secret"})
+    latest = hass.states.get("sensor.koti_latest_accident")
+    assert latest.attributes["address"] == "Mäntsäläntie 12"
+    week = hass.states.get("sensor.koti_accidents_7_days").attributes["accidents"]
+    assert week[0]["address"] == "Mäntsäläntie 12"
+    calls = [c for c in aioclient_mock.mock_calls if str(c[1]).startswith(MML_REVERSE_URL)]
+    assert len(calls) == 2  # accidents 2 and 3; 4 is outside the radius
+    assert calls[0][1].query["api-key"] == "secret"
+    assert calls[0][1].query["request-crs"] == "EPSG:3067"
+
+    # A new accident gets its address before the event fires; known ones are cached.
+    events = async_capture_events(hass, EVENT_NEW_ACCIDENT)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, params={"calendarYear": "2026"}, json=ACCIDENTS)
+    aioclient_mock.get(
+        MML_REVERSE_URL,
+        json={"features": [{"properties": {"label": "Tuusulanväylä 5, Helsinki"}}]},
+    )
+    frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(aioclient_mock.mock_calls) == 2  # the export and one new address
+    assert events[0].data["address"] == "Tuusulanväylä 5"
+
+
+async def test_address_key_refused(
+    hass: HomeAssistant, frozen, aioclient_mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    from custom_components.srva.geocode import MML_REVERSE_URL
+
+    mock_api(aioclient_mock, ACCIDENTS)
+    aioclient_mock.get(MML_REVERSE_URL, status=401)
+    await _setup(hass, **{CONF_MML_API_KEY: "wrong"})
+    assert hass.states.get("sensor.koti_latest_accident").attributes["address"] is None
+    assert "API key was refused" in caplog.text
+    assert "wrong" not in caplog.text
+
+
+async def test_no_key_no_lookups(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    await _setup(hass)
+    assert aioclient_mock.call_count == 1
+    assert hass.states.get("sensor.koti_latest_accident").attributes["address"] is None

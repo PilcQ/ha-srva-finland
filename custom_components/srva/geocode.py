@@ -1,0 +1,95 @@
+"""Street addresses for accidents from the National Land Survey of Finland (MML).
+
+Uses the open Geokoodauspalvelu v2 reverse search with the user's own free API
+key. Road addresses are interpolated from the Topographic Database, so an
+accident on a road gets that road's name and the nearest address number.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
+
+MML_REVERSE_URL = "https://avoin-paikkatieto.maanmittauslaitos.fi/geocoding/v2/pelias/reverse"
+TIMEOUT = aiohttp.ClientTimeout(total=20)
+# Ignore an address further than this from the accident (km, Pelias "distance").
+MAX_DISTANCE_KM = 0.5
+
+
+class GeocodeAuthError(Exception):
+    """The API key was refused."""
+
+
+class GeocodeError(Exception):
+    """The address could not be fetched."""
+
+
+def _street(props: dict[str, Any]) -> str | None:
+    """Road name and number from one feature's properties."""
+    for name_key, number_key in (
+        ("katunimi", "katunumero"),
+        ("osoite.Osoite.katunimi", "osoite.Osoite.katunumero"),
+    ):
+        name = props.get(name_key)
+        if isinstance(name, str) and name.strip():
+            number = props.get(number_key)
+            number = str(number).strip() if number not in (None, "") else ""
+            return f"{name.strip()} {number}".strip()
+    label = props.get("label")
+    if isinstance(label, str) and label.strip():
+        return label.split(",")[0].strip()
+    return None
+
+
+def parse_address(payload: Any) -> str | None:
+    """The best street address in a Pelias FeatureCollection, or None."""
+    if not isinstance(payload, dict):
+        return None
+    for feature in payload.get("features") or []:
+        props = feature.get("properties") or {}
+        distance = props.get("distance")
+        if isinstance(distance, int | float) and distance > MAX_DISTANCE_KM:
+            continue
+        if street := _street(props):
+            return street
+    return None
+
+
+class MmlGeocoder:
+    """Reverse geocoding with an MML API key."""
+
+    def __init__(self, session: aiohttp.ClientSession, api_key: str) -> None:
+        self._session = session
+        self._api_key = api_key
+
+    async def async_address(self, north: float, east: float, lang: str) -> str | None:
+        """Street address near an ETRS-TM35FIN point, or None if there is none."""
+        params = {
+            "point.lat": f"{north:.1f}",
+            "point.lon": f"{east:.1f}",
+            "request-crs": "EPSG:3067",
+            "crs": "EPSG:3067",
+            "sources": "interpolated-road-addresses,addresses",
+            "size": "1",
+            "lang": "swe" if lang == "sv" else "fin",
+            "api-key": self._api_key,
+        }
+        try:
+            async with self._session.get(MML_REVERSE_URL, params=params, timeout=TIMEOUT) as resp:
+                if resp.status in (401, 403):
+                    raise GeocodeAuthError(f"HTTP {resp.status}")
+                if resp.status >= 400:
+                    # Never log the URL: it contains the API key.
+                    raise GeocodeError(f"HTTP {resp.status}")
+                payload = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise GeocodeError(type(err).__name__) from err
+        address = parse_address(payload)
+        if address is None and isinstance(payload, dict) and payload.get("features"):
+            props = payload["features"][0].get("properties") or {}
+            _LOGGER.debug("No street in MML result; property names: %s", sorted(props))
+        return address

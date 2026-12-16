@@ -22,6 +22,8 @@ class Accident:
     latitude: float
     longitude: float
     amount: int
+    north: float = 0.0
+    east: float = 0.0
     specimens: tuple[dict[str, str], ...] = field(default_factory=tuple)
 
     @property
@@ -62,6 +64,8 @@ def parse(raw: dict[str, Any]) -> Accident | None:
             latitude=round(lat, 6),
             longitude=round(lon, 6),
             amount=int(raw.get("totalSpecimenAmount") or 1),
+            north=float(loc["latitude"]),
+            east=float(loc["longitude"]),
             specimens=tuple(
                 {k: str(v) for k, v in s.items() if k in ("age", "gender") and v}
                 for s in raw.get("specimens") or []

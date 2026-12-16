@@ -83,3 +83,29 @@ def test_nearby_filters_radius_species_and_time() -> None:
     assert [n.accident.id for n in found] == ["1", "2"]
     assert found[0].distance == pytest.approx(2.0, abs=0.05)
     assert found[1].distance == pytest.approx(5.0, abs=0.05)
+
+
+def test_parse_address() -> None:
+    from custom_components.srva.geocode import parse_address
+
+    road = {"features": [{"properties": {"katunimi": "Mäntsäläntie", "katunumero": "12"}}]}
+    assert parse_address(road) == "Mäntsäläntie 12"
+    building = {
+        "features": [
+            {
+                "properties": {
+                    "osoite.Osoite.katunimi": "Laivurinkatu",
+                    "osoite.Osoite.katunumero": 3,
+                }
+            }
+        ]
+    }
+    assert parse_address(building) == "Laivurinkatu 3"
+    label = {"features": [{"properties": {"label": "Vanha Porvoontie 7, Kerava"}}]}
+    assert parse_address(label) == "Vanha Porvoontie 7"
+    no_number = {"features": [{"properties": {"katunimi": "Metsätie"}}]}
+    assert parse_address(no_number) == "Metsätie"
+    far = {"features": [{"properties": {"katunimi": "Kaukotie", "distance": 2.0}}]}
+    assert parse_address(far) is None
+    assert parse_address({"features": []}) is None
+    assert parse_address(None) is None

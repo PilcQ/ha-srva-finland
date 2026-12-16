@@ -9,14 +9,16 @@
           "location": "Plats och radie",
           "species": "Arter",
           "map_days": "Dagar som visas på kartan",
-          "risk_threshold": "Gräns för förhöjd risk"
+          "risk_threshold": "Gräns för förhöjd risk",
+          "mml_api_key": "Lantmäteriverkets API-nyckel (valfri)"
         },
         "data_description": {
           "name": "Till exempel Hem eller Stuga.",
           "location": "Områdets mittpunkt och radie (1–100 km). Standard är din hemposition.",
           "species": "Endast olyckor med dessa arter räknas.",
           "map_days": "Olyckor från så många senaste dagar visas som nålar på kartan.",
-          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen."
+          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen.",
+          "mml_api_key": "Visar vägen och numret för varje olycka. Få en gratis nyckel på maanmittauslaitos.fi/sv/rajapinnat/api-avaimen-ohje. Lämna tom om du inte vill ha adresser."
         }
       }
     },
@@ -37,13 +39,15 @@
           "location": "Plats och radie",
           "species": "Arter",
           "map_days": "Dagar som visas på kartan",
-          "risk_threshold": "Gräns för förhöjd risk"
+          "risk_threshold": "Gräns för förhöjd risk",
+          "mml_api_key": "Lantmäteriverkets API-nyckel (valfri)"
         },
         "data_description": {
           "location": "Områdets mittpunkt och radie (1–100 km). Standard är din hemposition.",
           "species": "Endast olyckor med dessa arter räknas.",
           "map_days": "Olyckor från så många senaste dagar visas som nålar på kartan.",
-          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen."
+          "risk_threshold": "Sensorn för förhöjd risk slås på i skymning och gryning när området haft minst så många olyckor de senaste 7 dygnen.",
+          "mml_api_key": "Visar vägen och numret för varje olycka. Få en gratis nyckel på maanmittauslaitos.fi/sv/rajapinnat/api-avaimen-ohje. Lämna tom om du inte vill ha adresser."
         }
       }
     },

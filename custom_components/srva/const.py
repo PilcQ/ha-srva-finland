@@ -20,6 +20,7 @@ CONF_RADIUS: Final = "radius"
 CONF_SPECIES: Final = "species"
 CONF_MAP_DAYS: Final = "map_days"
 CONF_RISK_THRESHOLD: Final = "risk_threshold"
+CONF_MML_API_KEY: Final = "mml_api_key"
 
 DEFAULT_RADIUS_KM: Final = 15.0
 DEFAULT_MAP_DAYS: Final = 7
