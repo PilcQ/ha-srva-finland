@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
@@ -261,7 +263,10 @@ async def test_card_is_served_and_registered(
     hass.data[DATA_EXTRA_MODULE_URL] = Urls()
     mock_api(aioclient_mock, ACCIDENTS)
     await _setup(hass)
-    assert card_version() == "0.5.3"
+    manifest = json.loads(
+        (Path(__file__).parents[1] / "custom_components/srva/manifest.json").read_text()
+    )
+    assert card_version() == manifest["version"]
     assert f"{CARD_URL}?v={card_version()}" in hass.data[DATA_EXTRA_MODULE_URL]
     client = await hass_client()
     resp = await client.get(CARD_URL)

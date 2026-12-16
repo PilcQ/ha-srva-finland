@@ -1,13 +1,12 @@
 name: Release
 
 # Push a tag vX.Y.Z to publish a release (notes from .github/release-notes/vX.Y.Z.md),
-# or publish a release by hand in GitHub: either way srva.zip (the integration,
-# card included) and srva-card.js are attached, so the Marketplace counts downloads.
+# or publish a release by hand in GitHub (that pushes the tag too): either way
+# srva.zip (the integration, card included) and srva-card.js are attached, so the
+# Marketplace counts downloads. One trigger only, so two runs never race.
 on:
   push:
     tags: ["v*"]
-  release:
-    types: [published]
 
 permissions:
   contents: write
@@ -31,11 +30,11 @@ jobs:
           cd custom_components/srva
           zip -r "$GITHUB_WORKSPACE/srva.zip" . -x '__pycache__/*' '*/__pycache__/*'
           cp frontend/srva-card.js "$GITHUB_WORKSPACE/srva-card.js"
-      - name: Create the release from the tag
-        if: github.event_name == 'push'
+      - name: Create the release, or attach the files to one published by hand
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sleep 10  # a release published by hand may still be saving
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" srva.zip srva-card.js --clobber
             exit 0
@@ -46,8 +45,3 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" srva.zip srva-card.js \
             --title "$GITHUB_REF_NAME" --verify-tag $PRE "${ARGS[@]}"
-      - name: Attach to a release published by hand
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" srva.zip srva-card.js --clobber
