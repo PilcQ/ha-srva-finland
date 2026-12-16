@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.5.3";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -263,7 +263,7 @@ class SrvaCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = { show_list: true, list_count: 5, ...config };
+    this._config = { show_list: true, list_count: 5, show_address: true, ...config };
     if (this._hass) this._render();
   }
 
@@ -341,14 +341,14 @@ class SrvaCard extends HTMLElement {
           <div class="sub">${esc(t(l, "latest"))}</div>
           <div class="what">${speciesPic(a.species, 26)}
             ${esc(latest.state)}</div>
-          <div class="sub">${[a.address, formatDateTime(hass, a.time)].filter(Boolean).map(esc).join(" · ")}</div>
+          <div class="sub">${[this._config.show_address ? a.address : null, formatDateTime(hass, a.time)].filter(Boolean).map(esc).join(" · ")}</div>
         </div>`;
       const items = (s30?.attributes?.accidents || []).slice(0, Number(this._config.list_count) || 5);
       if (this._config.show_list && items.length > 1) {
         const rows = items
           .map(
             (i) => `${speciesPic(i.species)}
-              <span class="n">${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span>${i.address ? `<div class="addr">${esc(i.address)}</div>` : ""}</span>
+              <span class="n">${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span>${this._config.show_address && i.address ? `<div class="addr">${esc(i.address)}</div>` : ""}</span>
               <span class="d">${esc(formatNumber(hass, i.distance_km, 1))} km</span>
               <span class="t">${esc(formatDateTime(hass, i.time))}</span>`,
           )
@@ -376,12 +376,13 @@ class SrvaCardEditor extends HTMLElement {
     { name: "title", selector: { text: {} } },
     { name: "show_list", selector: { boolean: {} } },
     { name: "list_count", selector: { number: { min: 1, max: 10, mode: "box" } } },
+    { name: "show_address", selector: { boolean: {} } },
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser" },
   };
 
   set hass(hass) {
@@ -409,7 +410,7 @@ class SrvaCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     this._form.schema = SrvaCardEditor.schema;
-    this._form.data = { show_list: true, list_count: 5, ...this._config };
+    this._form.data = { show_list: true, list_count: 5, show_address: true, ...this._config };
   }
 }
 

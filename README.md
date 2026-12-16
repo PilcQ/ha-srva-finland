@@ -85,6 +85,7 @@ device_id: <the area's device>   # optional, defaults to the first area; add one
 title: Koti                       # optional
 show_list: true                   # optional, recent accidents list
 list_count: 5                     # optional, 1–10
+show_address: true                # optional, hide addresses with false
 ```
 
 The chip in the corner is red (*Elevated risk*) or green (*Normal*). Each species has its own animal picture with a coloured ring, the same as on the map. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
