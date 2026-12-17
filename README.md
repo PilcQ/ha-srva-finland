@@ -53,7 +53,7 @@ Copy `custom_components/srva` into your Home Assistant `config/custom_components
 3. Pick the species, how many days of accidents to show on the map (default 7) and the elevated-risk threshold (default 2 accidents in 7 days).
 4. Optional: paste a **National Land Survey of Finland (Maanmittauslaitos) API key** to show the road and number of each accident, for example *Hirvi (kolari) · Mäntsäläntie 12*. The key is free: see the [API key instructions](https://www.maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje). Each address is looked up once and kept, so only a few lookups a day are made.
 
-Change these later under **Configure**.
+Change these later under **Configure**. To rename an area, choose **Reconfigure** from its menu (⋮). Entity IDs and history stay the same.
 
 **Several areas:** follow home and cottage by adding the integration again with **Add entry**. Each area gets its own device, sensors, map pins and card, and the API key of the first area is offered automatically. One download serves every area.
 
@@ -147,6 +147,25 @@ Event data: `srva_new_accident` has `entry_id`, `area`, `address`, `id`, `time`,
 ## What the data covers
 
 The public export contains **approved traffic and railway accidents** of moose, white-tailed deer, roe deer, fallow deer, wild forest reindeer and wild boar since 2017. Large carnivores (bear, wolf, lynx, wolverine), chasing animals away from homes and injured animals are not in the public data. See [docs/API.md](docs/API.md) for details.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| Counts are 0 | There may be no accidents in the area. Try a larger radius under **Configure** and check that your species are selected. |
+| An accident is missing | Only approved accidents are in the open data, usually within an hour or two. Injured animals and large carnivores are not included. |
+| Addresses are missing | Check the API key under **Configure**. If the key is refused, the log says so. |
+| Setup keeps retrying | Oma riista did not answer. Home Assistant tries again by itself. |
+| The card is missing or old | Restart Home Assistant and reload the page. In the mobile app, reset the frontend cache in the app's debugging settings. |
+
+When you [report a problem](https://github.com/PilcQ/ha-srva-finland/issues), attach the diagnostics file: **Settings → Devices & services → SRVA Finland → ⋮ → Download diagnostics**. Your location and API key are removed from it.
+
+## Removal
+
+1. Remove the SRVA cards from your dashboards, and automations that use `srva_new_accident`.
+2. Go to **Settings → Devices & services → SRVA Finland** and choose **Delete** from the menu (⋮) of each area.
+3. Remove the integration in the Marketplace, or delete `config/custom_components/srva` if you installed it manually.
+4. Restart Home Assistant.
 
 ## Roadmap
 

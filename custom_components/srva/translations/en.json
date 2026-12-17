@@ -20,6 +20,26 @@
           "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days.",
           "mml_api_key": "Shows the road and number of each accident. Get a free key at maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje. Leave empty to skip addresses."
         }
+      },
+      "reconfigure": {
+        "title": "Edit the monitored area",
+        "description": "Change the name, place or other settings of this area. Entity IDs and history stay.",
+        "data": {
+          "name": "Name",
+          "location": "Location and radius",
+          "species": "Species",
+          "map_days": "Days shown on the map",
+          "risk_threshold": "Elevated-risk threshold",
+          "mml_api_key": "National Land Survey API key (optional)"
+        },
+        "data_description": {
+          "name": "For example Home or Cottage.",
+          "location": "Centre and radius of the area (1–100 km). Defaults to your home location.",
+          "species": "Only accidents involving these species are counted.",
+          "map_days": "Accidents of this many latest days appear as pins on the map.",
+          "risk_threshold": "The elevated-risk sensor turns on at dusk and dawn when the area has had at least this many accidents in the last 7 days.",
+          "mml_api_key": "Shows the road and number of each accident. Get a free key at maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje. Leave empty to skip addresses."
+        }
       }
     },
     "error": {
@@ -27,7 +47,8 @@
       "no_species": "Choose at least one species."
     },
     "abort": {
-      "already_configured": "This location is already monitored."
+      "already_configured": "This location is already monitored.",
+      "reconfigure_successful": "The area was updated."
     }
   },
   "options": {
@@ -52,7 +73,8 @@
     },
     "error": {
       "invalid_radius": "The radius must be between 1 and 100 km.",
-      "no_species": "Choose at least one species."
+      "no_species": "Choose at least one species.",
+      "already_configured": "This location is already monitored."
     }
   },
   "selector": {

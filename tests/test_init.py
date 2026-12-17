@@ -32,6 +32,7 @@ from custom_components.srva.const import (
     EVENT_NEW_ACCIDENT,
     UPDATE_INTERVAL,
 )
+from custom_components.srva.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import HOME_LAT, HOME_LON, make_accident
 
@@ -346,7 +347,7 @@ async def test_two_areas_share_one_download(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     schema = {str(k): k for k in result["data_schema"].schema}
-    assert schema[CONF_MML_API_KEY].default() == "secret"
+    assert schema[CONF_MML_API_KEY].description == {"suggested_value": "secret"}
 
     cottage = MockConfigEntry(
         domain=DOMAIN,
@@ -397,3 +398,105 @@ async def test_addresses_retry_old_cache(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.koti_latest_accident").attributes["address"] == "Jousikatu 2"
+
+
+def _form(lat: float, lon: float, **extra) -> dict:
+    return {
+        CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon, CONF_RADIUS: 15000},
+        CONF_SPECIES: list(DEFAULT_SPECIES),
+        CONF_MAP_DAYS: 7,
+        CONF_RISK_THRESHOLD: 2,
+        **extra,
+    }
+
+
+async def test_reconfigure_renames_and_moves(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    entry = await _setup(hass)
+    entity_id = "sensor.koti_accidents_30_days"
+    assert hass.states.get(entity_id).state == "3"
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    bad = _form(61.5, 23.8, **{CONF_NAME: "Mökki", CONF_SPECIES: []})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], bad)
+    assert result["errors"] == {CONF_SPECIES: "no_species"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], _form(61.5, 23.8, **{CONF_NAME: "Mökki"})
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == "Mökki"
+    assert entry.unique_id == "61.500,23.800"
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    assert hass.states.get(entity_id).state == "0"  # same entity, new place
+
+
+async def test_reconfigure_unloaded_entry(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    aioclient_mock.get(API_URL, params={"calendarYear": "2026"}, status=503)
+    entry = MockConfigEntry(domain=DOMAIN, title="Koti", data={}, options=options())
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    mock_api(aioclient_mock, ACCIDENTS)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], _form(HOME_LAT, HOME_LON, **{CONF_NAME: "Koti"})
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+
+
+async def test_two_areas_cannot_share_a_place(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, ACCIDENTS)
+    entry = await _setup(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id="61.500,23.800", options=options()).add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], _form(61.5, 23.8, **{CONF_NAME: "Koti"})
+    )
+    assert result["reason"] == "already_configured"
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _form(61.5, 23.8))
+    assert result["errors"] == {CONF_LOCATION: "already_configured"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _form(62.0, 24.0))
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.unique_id == "62.000,24.000"
+
+
+async def test_api_key_can_be_cleared(hass: HomeAssistant, frozen, aioclient_mock) -> None:
+    mock_api(aioclient_mock, [])
+    entry = await _setup(hass, **{CONF_MML_API_KEY: "secret"})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    # The frontend leaves an emptied field out of the form.
+    await hass.config_entries.options.async_configure(result["flow_id"], _form(HOME_LAT, HOME_LON))
+    await hass.async_block_till_done()
+    assert entry.options[CONF_MML_API_KEY] == ""
+
+
+async def test_diagnostics_hide_location_and_key(
+    hass: HomeAssistant, frozen, aioclient_mock
+) -> None:
+    mock_api(aioclient_mock, [])
+    entry = await _setup(hass, **{CONF_MML_API_KEY: "secret"})
+    text = json.dumps(await async_get_config_entry_diagnostics(hass, entry))
+    assert "secret" not in text
+    assert str(HOME_LAT) not in text
+
+
+def test_translations_have_the_same_keys() -> None:
+    """Every language has every text."""
+
+    def keys(value, prefix=""):
+        if not isinstance(value, dict):
+            return {prefix}
+        return {k for name, item in value.items() for k in keys(item, f"{prefix}.{name}")}
+
+    folder = Path(__file__).parent.parent / "custom_components" / DOMAIN / "translations"
+    texts = {p.stem: keys(json.loads(p.read_text(encoding="utf-8"))) for p in folder.glob("*.json")}
+    assert len(texts) >= 2
+    assert all(found == texts["en"] for found in texts.values())

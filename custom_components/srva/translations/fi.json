@@ -20,6 +20,26 @@
           "risk_threshold": "Kohonneen riskin anturi menee päälle hämärän ja aamuhämärän aikaan, kun alueella on ollut vähintään näin monta onnettomuutta viimeisen 7 vuorokauden aikana.",
           "mml_api_key": "Näyttää onnettomuuden tien ja numeron. Saat ilmaisen avaimen osoitteesta maanmittauslaitos.fi/rajapinnat/api-avaimen-ohje. Jätä tyhjäksi, jos et tarvitse osoitteita."
         }
+      },
+      "reconfigure": {
+        "title": "Muokkaa seuranta-aluetta",
+        "description": "Vaihda alueen nimi, paikka tai muut asetukset. Entiteettien id:t ja historia säilyvät.",
+        "data": {
+          "name": "Nimi",
+          "location": "Sijainti ja säde",
+          "species": "Eläinlajit",
+          "map_days": "Kartalla näytettävät päivät",
+          "risk_threshold": "Kohonneen riskin raja",
+          "mml_api_key": "Maanmittauslaitoksen API-avain (valinnainen)"
+        },
+        "data_description": {
+          "name": "Esimerkiksi Koti tai Mökki.",
+          "location": "Alueen keskipiste ja säde (1–100 km). Oletuksena kotisijaintisi.",
+          "species": "Vain näihin lajeihin liittyvät onnettomuudet lasketaan.",
+          "map_days": "Näin monen viimeisimmän päivän onnettomuudet näkyvät nastoina kartalla.",
+          "risk_threshold": "Kohonneen riskin anturi menee päälle hämärän ja aamuhämärän aikaan, kun alueella on ollut vähintään näin monta onnettomuutta viimeisen 7 vuorokauden aikana.",
+          "mml_api_key": "Näyttää onnettomuuden tien ja numeron. Saat ilmaisen avaimen osoitteesta maanmittauslaitos.fi/rajapinnat/api-avaimen-ohje. Jätä tyhjäksi, jos et tarvitse osoitteita."
+        }
       }
     },
     "error": {
@@ -27,7 +47,8 @@
       "no_species": "Valitse vähintään yksi laji."
     },
     "abort": {
-      "already_configured": "Tätä sijaintia seurataan jo."
+      "already_configured": "Tätä sijaintia seurataan jo.",
+      "reconfigure_successful": "Alue päivitettiin."
     }
   },
   "options": {
@@ -52,7 +73,8 @@
     },
     "error": {
       "invalid_radius": "Säteen pitää olla 1–100 km.",
-      "no_species": "Valitse vähintään yksi laji."
+      "no_species": "Valitse vähintään yksi laji.",
+      "already_configured": "Tätä sijaintia seurataan jo."
     }
   },
   "selector": {
