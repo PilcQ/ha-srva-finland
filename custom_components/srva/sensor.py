@@ -21,6 +21,9 @@ from .entity import SrvaEntity
 from .frontend import icon_url
 from .model import Nearby, describe
 
+# The coordinator fetches the data for every entity.
+PARALLEL_UPDATES = 0
+
 LIST_LIMIT = 10
 
 

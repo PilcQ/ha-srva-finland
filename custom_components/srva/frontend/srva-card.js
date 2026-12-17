@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.5.5";
+const CARD_VERSION = "0.6.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.

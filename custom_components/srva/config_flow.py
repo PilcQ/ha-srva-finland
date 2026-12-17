@@ -70,8 +70,10 @@ def _schema(defaults: dict[str, Any], *, with_name: bool) -> vol.Schema:
             ): NumberSelector(
                 NumberSelectorConfig(min=1, max=50, step=1, mode=NumberSelectorMode.BOX)
             ),
+            # A suggested value, not a default: a default would come back when the key is cleared.
             vol.Optional(
-                CONF_MML_API_KEY, default=defaults.get(CONF_MML_API_KEY, "")
+                CONF_MML_API_KEY,
+                description={"suggested_value": defaults.get(CONF_MML_API_KEY, "")},
             ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
         }
     )
@@ -100,6 +102,11 @@ def _options(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]
         },
         errors,
     )
+
+
+def _unique_id(options: dict[str, Any]) -> str:
+    """One area per place."""
+    return f"{options[CONF_LATITUDE]:.3f},{options[CONF_LONGITUDE]:.3f}"
 
 
 class SrvaConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -133,9 +140,7 @@ class SrvaConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             options, errors = _options(user_input)
             if not errors:
-                await self.async_set_unique_id(
-                    f"{options[CONF_LATITUDE]:.3f},{options[CONF_LONGITUDE]:.3f}"
-                )
+                await self.async_set_unique_id(_unique_id(options))
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=str(user_input[CONF_NAME]).strip() or defaults[CONF_NAME],
@@ -145,6 +150,35 @@ class SrvaConfigFlow(ConfigFlow, domain=DOMAIN):
             defaults.update(options, **{CONF_NAME: user_input[CONF_NAME]})
         return self.async_show_form(
             step_id="user", data_schema=_schema(defaults, with_name=True), errors=errors
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Rename or move an area. Entities keep their ids and history."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        defaults = {**entry.options, CONF_NAME: entry.title}
+        if user_input is not None:
+            options, errors = _options(user_input)
+            if not errors:
+                unique_id = _unique_id(options)
+                await self.async_set_unique_id(unique_id)
+                if unique_id != entry.unique_id:
+                    self._abort_if_unique_id_configured()
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=str(user_input[CONF_NAME]).strip() or entry.title,
+                    unique_id=unique_id,
+                    options=options,
+                )
+                # A loaded entry reloads through its update listener.
+                if not entry.update_listeners:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
+            defaults.update(options, **{CONF_NAME: user_input[CONF_NAME]})
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=_schema(defaults, with_name=True), errors=errors
         )
 
     @staticmethod
@@ -161,7 +195,19 @@ class SrvaOptionsFlow(OptionsFlow):
         defaults = dict(self.config_entry.options)
         if user_input is not None:
             options, errors = _options(user_input)
+            entry = self.config_entry
+            unique_id = _unique_id(options)
+            if not errors and any(
+                other.unique_id == unique_id
+                for other in self.hass.config_entries.async_entries(DOMAIN)
+                if other.entry_id != entry.entry_id
+            ):
+                errors[CONF_LOCATION] = "already_configured"
             if not errors:
+                # The unique id follows the place, so the old place can be added again.
+                self.hass.config_entries.async_update_entry(
+                    entry, unique_id=unique_id, options=options
+                )
                 return self.async_create_entry(data=options)
             defaults.update(options)
         return self.async_show_form(

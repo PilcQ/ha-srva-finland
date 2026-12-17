@@ -16,6 +16,9 @@ from .coordinator import SrvaConfigEntry, SrvaCoordinator, accident_attributes
 from .frontend import icon_url
 from .model import Nearby
 
+# The coordinator fetches the data for every entity.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
