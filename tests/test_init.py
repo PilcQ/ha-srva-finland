@@ -183,7 +183,7 @@ async def test_update_events_and_pins(
     mock_api(aioclient_mock, ACCIDENTS)
     frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     assert len(events) == 1
     assert events[0].data["id"] == "1"
@@ -195,7 +195,7 @@ async def test_update_events_and_pins(
     mock_api(aioclient_mock, [])
     frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.async_all("geo_location") == []
     assert hass.states.get("sensor.koti_latest_accident").state == "unknown"
 
@@ -308,7 +308,7 @@ async def test_addresses(
     )
     frozen.tick(UPDATE_INTERVAL + timedelta(seconds=1))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert len(aioclient_mock.mock_calls) == 2  # the export and one new address
     assert events[0].data["address"] == "Tuusulanväylä 5"
 
