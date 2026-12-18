@@ -88,9 +88,14 @@ list_count: 5                     # optional, 1–10
 show_address: true                # optional, hide addresses with false
 show_map: true                    # optional, hide the map with false
 map_aspect_ratio: "16:9"          # optional, the map's shape: 16:9, 4:3, 1:1 or 2:1
+map_theme: auto                   # optional, auto, light or dark map
+map_zoom: 11                      # optional, 5–17; by default the radius fits
+tile_url: https://example.com/{z}/{x}/{y}.png   # optional, your own raster tile server
 ```
 
-The card has a **map** at the top, the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, and your home (or the area's own zone, if its centre is within 1.5 km) as the usual zone icon. The map zooms to fit the accidents. Tap a pin for the species, time, distance and address. Which accidents show on it follows the area's *Days shown on the map* setting.
+The card has an **OpenStreetMap map** at the top with the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, the centre of the area as a home icon and the radius as a dashed circle. Tap a pin for the species, time, distance and address, and **Details** for the rest. Drag to move, use **+ / −** (or double-tap, pinch, or Ctrl + mouse wheel) to zoom, and the target button to go back to the area. Plain scrolling still scrolls the dashboard. A dark theme gets a dark map. Which accidents show on it follows the area's *Days shown on the map* setting.
+
+The map tiles come from OpenStreetMap, so the browser showing the dashboard needs internet access. The card sends only your Home Assistant address (no page path) with the tile requests, as the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) requires.
 
 The chip in the corner is red (*Elevated risk*) or green (*Normal*). Each species has its own animal picture with a coloured ring, the same as on the map. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
 
@@ -169,6 +174,7 @@ The public export contains **approved traffic and railway accidents** of moose, 
 | An accident is missing | Only approved accidents are in the open data, usually within an hour or two. Injured animals and large carnivores are not included. |
 | Addresses are missing | Check the API key under **Configure**. If the key is refused, the log says so. |
 | Setup keeps retrying | Oma riista did not answer. Home Assistant tries again by itself. |
+| The card's map is grey | The browser can't reach tile.openstreetmap.org. Check its internet access, or set `tile_url` to your own tile server. |
 | The card is missing or old | Restart Home Assistant and reload the page. In the mobile app, reset the frontend cache in the app's debugging settings. |
 
 When you [report a problem](https://github.com/PilcQ/ha-srva-finland/issues), attach the diagnostics file: **Settings → Devices & services → SRVA Finland → ⋮ → Download diagnostics**. Your location and API key are removed from it.
@@ -199,4 +205,4 @@ If this integration helps you drive more safely, you can support its development
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
 
 - Questions and bugs: [GitHub issues](https://github.com/PilcQ/ha-srva-finland/issues)
-- Data: Suomen riistakeskus, Oma riista, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Addresses: Maanmittauslaitos, [CC BY 4.0](https://www.maanmittauslaitos.fi/en/opendata-licence-cc40). This integration is not affiliated with either agency.
+- Data: Suomen riistakeskus, Oma riista, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Addresses: Maanmittauslaitos, [CC BY 4.0](https://www.maanmittauslaitos.fi/en/opendata-licence-cc40). Card map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL. This integration is not affiliated with either agency.
