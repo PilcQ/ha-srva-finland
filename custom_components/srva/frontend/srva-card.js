@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.6.2";
+const CARD_VERSION = "0.7.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -107,6 +107,57 @@ export function discover(hass, deviceId) {
     if (entry.translation_key) found[entry.translation_key] = entry.entity_id;
   }
   return found;
+}
+
+/** Zone whose centre is within this many metres of the area centre counts as its home. */
+const ZONE_MATCH_M = 1500;
+
+function metres(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * Entities for the card's map: the area's own zone (the home icon), the
+ * latest accident with its red ring, and a pin per other accident.
+ */
+export function mapEntities(hass, deviceId, ents) {
+  const device = hass?.devices?.[deviceId];
+  const entryIds = device?.config_entries || [];
+  const states = hass?.states || {};
+  const latest = ents.latest_accident ? states[ents.latest_accident] : undefined;
+  const latestId = latest?.attributes?.id;
+  const hasLatest = latest && latest.attributes?.latitude != null;
+  const pins = Object.values(states)
+    .filter((s) => s.entity_id.startsWith("geo_location.") && s.attributes?.source === DOMAIN)
+    .filter((s) =>
+      s.attributes.config_entry_id
+        ? entryIds.includes(s.attributes.config_entry_id)
+        : s.attributes.area === device?.name,
+    )
+    .filter((s) => !(hasLatest && latestId && s.attributes.id === latestId))
+    .map((s) => s.entity_id)
+    .sort();
+
+  const area = states[ents.accidents_30d]?.attributes || states[ents.accidents_7d]?.attributes || {};
+  let zone;
+  if (area.area_latitude != null && area.area_longitude != null) {
+    let best = ZONE_MATCH_M;
+    for (const s of Object.values(states)) {
+      if (!s.entity_id.startsWith("zone.") || s.attributes?.passive) continue;
+      const { latitude, longitude } = s.attributes || {};
+      if (latitude == null || longitude == null) continue;
+      const d = metres(area.area_latitude, area.area_longitude, latitude, longitude);
+      if (d < best) {
+        best = d;
+        zone = s.entity_id;
+      }
+    }
+  }
+  return [...(zone ? [zone] : []), ...(hasLatest ? [ents.latest_accident] : []), ...pins];
 }
 
 function num(state) {
@@ -234,6 +285,9 @@ const STYLE = `
           white-space: nowrap; }
   .latest .what { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
   .empty { color: var(--secondary-text-color); }
+  .map { margin: 12px -4px 0; border-radius: 12px; overflow: hidden; }
+  .map:empty { display: none; }
+  .map > * { --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-border-radius: 12px; }
   .footer { margin-top: 10px; font-size: 0.7em; color: var(--secondary-text-color); }
 `;
 
@@ -263,12 +317,12 @@ class SrvaCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = { show_list: true, list_count: 5, show_address: true, ...config };
+    this._config = { show_list: true, list_count: 5, show_address: true, show_map: true, ...config };
     if (this._hass) this._render();
   }
 
   getCardSize() {
-    return 5;
+    return this._config?.show_map === false ? 5 : 9;
   }
 
   getGridOptions() {
@@ -286,12 +340,55 @@ class SrvaCard extends HTMLElement {
     );
   }
 
-  _paint(html) {
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${html}</ha-card>`;
-    this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
+  _paint(top, rest = "") {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      // The map keeps its element between updates; only the text parts are redrawn.
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>
+        <div id="top"></div><div class="map" id="map"></div><div id="rest"></div></ha-card>`;
+    }
+    const root = this.shadowRoot;
+    root.getElementById("top").innerHTML = top;
+    root.getElementById("rest").innerHTML = rest;
+    root.querySelectorAll("#top [data-entity], #rest [data-entity]").forEach((el) => {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
     });
+  }
+
+  /** The built-in Map card inside this card, fed with the area's entities. */
+  async _updateMap(entities) {
+    const holder = this.shadowRoot.getElementById("map");
+    if (!this._config.show_map || !entities.length) {
+      holder.replaceChildren();
+      this._mapKey = undefined;
+      return;
+    }
+    const config = {
+      type: "map",
+      entities,
+      auto_fit: true,
+      fit_zones: true,
+      aspect_ratio: this._config.map_aspect_ratio || "16:9",
+      theme_mode: this._config.map_theme || "auto",
+    };
+    const key = JSON.stringify(config);
+    if (key !== this._mapKey) {
+      this._mapKey = key;
+      if (!this._map) {
+        try {
+          const helpers = await window.loadCardHelpers?.();
+          if (!helpers || this._mapKey !== key) return;
+          this._map = helpers.createCardElement(config);
+        } catch (_e) {
+          return; // No map on Home Assistant versions without card helpers.
+        }
+      } else {
+        this._map.setConfig(config);
+      }
+    }
+    if (!this._map) return;
+    this._map.hass = this._hass;
+    if (this._map.parentNode !== holder) holder.replaceChildren(this._map);
   }
 
   _render() {
@@ -302,6 +399,7 @@ class SrvaCard extends HTMLElement {
     const ents = deviceId ? discover(hass, deviceId) : {};
     if (!ents.accidents_7d) {
       this._paint(`<div class="empty">${esc(t(l, "no_device"))}</div>`);
+      this._updateMap([]);
       return;
     }
     const s7 = this._state(ents.accidents_7d);
@@ -358,15 +456,17 @@ class SrvaCard extends HTMLElement {
       }
     }
 
-    this._paint(`
-      <div class="header">
+    this._paint(
+      `<div class="header">
         <div><div class="title">${esc(title)}</div>
           <div class="sub">${esc(t(l, "title"))} · ${esc(t(l, "within", { r }))}</div></div>
         ${riskChip}
-      </div>
-      ${stats}
+      </div>`,
+      `${stats}
       ${body}
-      <div class="footer">${esc(t(l, "source"))}</div>`);
+      <div class="footer">${esc(t(l, "source"))}</div>`,
+    );
+    this._updateMap(mapEntities(hass, deviceId, ents));
   }
 }
 
@@ -377,12 +477,17 @@ class SrvaCardEditor extends HTMLElement {
     { name: "show_list", selector: { boolean: {} } },
     { name: "list_count", selector: { number: { min: 1, max: 10, mode: "box" } } },
     { name: "show_address", selector: { boolean: {} } },
+    { name: "show_map", selector: { boolean: {} } },
+    {
+      name: "map_aspect_ratio",
+      selector: { select: { mode: "dropdown", options: ["16:9", "4:3", "1:1", "2:1"] } },
+    },
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form" },
   };
 
   set hass(hass) {
@@ -410,7 +515,7 @@ class SrvaCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     this._form.schema = SrvaCardEditor.schema;
-    this._form.data = { show_list: true, list_count: 5, show_address: true, ...this._config };
+    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", ...this._config };
   }
 }
 
@@ -421,7 +526,7 @@ if (!customElements.get("srva-card")) {
   window.customCards.push({
     type: "srva-card",
     name: "SRVA: wildlife accidents",
-    description: "Elevated risk, accident counts and the latest wildlife accidents near a monitored area.",
+    description: "Map, elevated risk, accident counts and the latest wildlife accidents near a monitored area.",
     preview: true,
     documentationURL: "https://github.com/PilcQ/ha-srva-finland",
   });
