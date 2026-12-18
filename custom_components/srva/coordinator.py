@@ -38,7 +38,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .geocode import GeocodeAuthError, GeocodeError, MmlGeocoder
-from .model import Accident, Nearby, describe, nearby, parse
+from .model import Accident, Nearby, describe, nearby, parse_year
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ class SrvaFeed:
     """
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._client = SrvaClient(async_get_clientsession(hass))
         self._lock = asyncio.Lock()
         self._years: dict[int, tuple[datetime, list[Accident]]] = {}
@@ -77,7 +78,7 @@ class SrvaFeed:
                 if cached and now - cached[0] < limit:
                     continue
                 raw = await self._client.async_year(year)
-                parsed = [a for a in (parse(r) for r in raw) if a is not None]
+                parsed = await self._hass.async_add_executor_job(parse_year, raw)
                 self._years[year] = (now, parsed)
             for year in list(self._years):
                 if year not in years:

@@ -83,6 +83,11 @@ class Nearby:
     distance: float
 
 
+def parse_year(rows: list[dict[str, Any]]) -> list[Accident]:
+    """Every usable accident of a yearly export. Slow: run it in an executor job."""
+    return [a for a in (parse(row) for row in rows) if a is not None]
+
+
 def nearby(
     accidents: Iterable[Accident],
     latitude: float,

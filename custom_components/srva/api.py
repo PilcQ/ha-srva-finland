@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -38,7 +39,7 @@ class SrvaClient:
                     headers={"Accept": "application/json"},
                 ) as resp:
                     resp.raise_for_status()
-                    data = await resp.json(content_type=None)
+                    data = await asyncio.to_thread(json.loads, await resp.read())
             except (aiohttp.ClientError, TimeoutError, ValueError) as err:
                 last_error = err
                 _LOGGER.debug("SRVA fetch for %s failed (attempt %s): %s", year, attempt + 1, err)
