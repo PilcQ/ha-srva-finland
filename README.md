@@ -86,7 +86,11 @@ title: Koti                       # optional
 show_list: true                   # optional, recent accidents list
 list_count: 5                     # optional, 1–10
 show_address: true                # optional, hide addresses with false
+show_map: true                    # optional, hide the map with false
+map_aspect_ratio: "16:9"          # optional, the map's shape: 16:9, 4:3, 1:1 or 2:1
 ```
+
+The card has a **map** at the top, the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, and your home (or the area's own zone, if its centre is within 1.5 km) as the usual zone icon. The map zooms to fit the accidents. Tap a pin for the species, time, distance and address. Which accidents show on it follows the area's *Days shown on the map* setting.
 
 The chip in the corner is red (*Elevated risk*) or green (*Normal*). Each species has its own animal picture with a coloured ring, the same as on the map. Tap any number, the latest accident or the list to open the entity's details. If your browser shows an old card after an update, reload the page.
 

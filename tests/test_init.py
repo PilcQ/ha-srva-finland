@@ -139,6 +139,11 @@ async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     week = hass.states.get("sensor.koti_accidents_7_days").attributes["accidents"]
     assert [a["id"] for a in week] == ["1", "2"]
     assert hass.states.get("sensor.koti_accidents_30_days").state == "3"
+    # The card's map finds the area's zone by its centre, without a sensor pin.
+    month = hass.states.get("sensor.koti_accidents_30_days").attributes
+    assert month["area_latitude"] is not None
+    assert month["area_longitude"] is not None
+    assert "latitude" not in month
 
     latest = hass.states.get("sensor.koti_latest_accident")
     assert latest.state == "White-tailed deer (traffic) – 3.4 km"
@@ -159,6 +164,8 @@ async def test_entities(hass: HomeAssistant, frozen, aioclient_mock) -> None:
     assert len(pins) == 2  # accident 3 is older than the 7 map days
     pin = next(p for p in pins if p.attributes["id"] == "2")
     assert pin.attributes["source"] == "srva"
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert pin.attributes["config_entry_id"] == entry.entry_id
     assert pin.attributes["species"] == "moose"
     assert pin.attributes["entity_picture"] == "/srva/icons/moose.svg"
     assert float(pin.state) == pytest.approx(5.0, abs=0.05)

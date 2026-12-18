@@ -117,4 +117,6 @@ class SrvaAccidentEvent(CoordinatorEntity[SrvaCoordinator], GeolocationEvent):
         attrs.pop("latitude")
         attrs.pop("longitude")
         attrs["area"] = self.coordinator.config_entry.title
+        # Lets the dashboard card pick the pins of its own area.
+        attrs["config_entry_id"] = self.coordinator.config_entry.entry_id
         return attrs

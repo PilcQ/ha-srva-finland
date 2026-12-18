@@ -40,6 +40,10 @@ def _recent(c: SrvaCoordinator, d: SrvaData, items: list[Nearby]) -> dict[str, A
     lang = c.language
     return {
         "radius_km": c.radius_km,
+        # Centre of the monitored area, for the card's map. Not named
+        # latitude/longitude so that map cards don't draw the sensor itself.
+        "area_latitude": c.latitude,
+        "area_longitude": c.longitude,
         "accidents": [
             {
                 "description": describe(i, lang),
