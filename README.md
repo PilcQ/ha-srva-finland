@@ -106,6 +106,15 @@ hours_to_show: 168
 
 ## Automation examples
 
+Both examples are also **blueprints**: press the import button, choose **Create automation**, pick your phone and save. No YAML needed.
+
+| Blueprint | What it does | Import |
+| --- | --- | --- |
+| [Wildlife accident nearby](blueprints/automation/srva/new_accident.yaml) | Notifies about a new accident. Limit it by area, distance and species. | [![Import the blueprint into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-srva-finland%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fsrva%2Fnew_accident.yaml) |
+| [Reminder before driving](blueprints/automation/srva/commute_reminder.yaml) | Reminds you at a chosen time if there have been enough accidents nearby during the week. | [![Import the blueprint into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-srva-finland%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fsrva%2Fcommute_reminder.yaml) |
+
+Nothing is sent for accidents that were published while Home Assistant was off. If you prefer to write your own, start from these.
+
 Notify when a moose or deer is hit near home:
 
 ```yaml

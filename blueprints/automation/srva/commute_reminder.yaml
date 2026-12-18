@@ -1,0 +1,108 @@
+blueprint:
+  name: SRVA – muistutus ennen ajoa / reminder before driving
+  description: >-
+    Muistuttaa valittuna kellonaikana varomaan eläimiä, jos lähialueella on sattunut
+    viikon aikana vähintään valittu määrä riistaonnettomuuksia.
+
+
+    Reminds you at the chosen time to watch out for animals if there have been at least
+    the chosen number of wildlife accidents nearby during the last week.
+  domain: automation
+  author: PilcQ
+  source_url: https://github.com/PilcQ/ha-srva-finland/blob/main/blueprints/automation/srva/commute_reminder.yaml
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    accidents_sensor:
+      name: Onnettomuudet (7 päivää) / Accidents (7 days)
+      description: SRVA-alueen sensori. / The sensor of an SRVA area.
+      selector:
+        entity:
+          filter:
+            - integration: srva
+              domain: sensor
+    notify_device:
+      name: Puhelin / Phone
+      description: Laite, jossa on Home Assistant -sovellus. / The device with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    notify_time:
+      name: Kellonaika / Time
+      default: "06:45:00"
+      selector:
+        time: {}
+    weekdays:
+      name: Viikonpäivät / Weekdays
+      default: [mon, tue, wed, thu, fri]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Maanantai / Monday
+              value: mon
+            - label: Tiistai / Tuesday
+              value: tue
+            - label: Keskiviikko / Wednesday
+              value: wed
+            - label: Torstai / Thursday
+              value: thu
+            - label: Perjantai / Friday
+              value: fri
+            - label: Lauantai / Saturday
+              value: sat
+            - label: Sunnuntai / Sunday
+              value: sun
+    minimum:
+      name: Vähintään näin monta onnettomuutta / At least this many accidents
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 50
+    language:
+      name: Ilmoituksen kieli / Notification language
+      default: fi
+      selector:
+        select:
+          options:
+            - label: Suomi
+              value: fi
+            - label: English
+              value: en
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input notify_time
+
+variables:
+  accidents_sensor: !input accidents_sensor
+  minimum: !input minimum
+  language: !input language
+  count: "{{ states(accidents_sensor) | int(-1) }}"
+  latest: "{{ (state_attr(accidents_sensor, 'accidents') or [{}])[0].get('description', '') }}"
+
+conditions:
+  - condition: time
+    weekday: !input weekdays
+  # Puuttuva tieto on -1, joten silloin ei muistuteta.
+  - condition: template
+    value_template: "{{ count >= minimum }}"
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "🦌 {{ 'Varo eläimiä tiellä' if language == 'fi' else 'Watch out for animals' }}"
+    message: >-
+      {% if language == 'fi' %}Lähialueen riistaonnettomuudet viikon aikana: {{ count }}.
+      {%- if latest %} Viimeisin: {{ latest }}.{% endif %}
+      {%- else %}Wildlife accidents nearby in the last week: {{ count }}.
+      {%- if latest %} Latest: {{ latest }}.{% endif %}
+      {%- endif %}
+    data:
+      tag: srva-reminder

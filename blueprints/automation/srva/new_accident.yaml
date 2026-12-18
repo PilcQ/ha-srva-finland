@@ -1,0 +1,99 @@
+blueprint:
+  name: SRVA – riistaonnettomuus lähellä / wildlife accident nearby
+  description: >-
+    Lähettää puhelimeen ilmoituksen, kun lähellä on sattunut uusi riistaonnettomuus,
+    esimerkiksi "Hirvi (kolari) – 4,2 km". Voit rajata etäisyyden ja lajit.
+
+
+    Sends a phone notification when a new wildlife accident is reported nearby.
+    Limit it by distance and species.
+  domain: automation
+  author: PilcQ
+  source_url: https://github.com/PilcQ/ha-srva-finland/blob/main/blueprints/automation/srva/new_accident.yaml
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    notify_device:
+      name: Puhelin / Phone
+      description: Laite, jossa on Home Assistant -sovellus. / The device with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    locations:
+      name: Alueet / Areas
+      description: Tyhjä = kaikki alueet. / Empty = all areas.
+      default: []
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: srva
+    max_distance:
+      name: Enintään näin kaukana / Within this distance
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 200
+          unit_of_measurement: km
+    species:
+      name: Lajit / Species
+      description: Tyhjä = kaikki. / Empty = all.
+      default: []
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Hirvi / Moose
+              value: moose
+            - label: Valkohäntäpeura / White-tailed deer
+              value: white_tailed_deer
+            - label: Metsäkauris / Roe deer
+              value: roe_deer
+            - label: Kuusipeura / Fallow deer
+              value: fallow_deer
+            - label: Metsäpeura / Wild forest reindeer
+              value: wild_forest_reindeer
+            - label: Villisika / Wild boar
+              value: wild_boar
+    title:
+      name: Otsikko / Title
+      default: Riistaonnettomuus lähellä
+      selector:
+        text: {}
+
+mode: queued
+max: 20
+max_exceeded: silent
+
+triggers:
+  - trigger: event
+    event_type: srva_new_accident
+
+variables:
+  locations: !input locations
+  max_distance: !input max_distance
+  species: !input species
+  # Laitteen tunniste on integraatiomerkinnän tunnus, sama kuin tapahtumassa.
+  entry_ids: >-
+    {{ locations | map('device_attr', 'identifiers') | select | map('list') | map('first') | map('last') | list }}
+
+conditions:
+  - condition: template
+    value_template: "{{ not locations or trigger.event.data.entry_id in entry_ids }}"
+  - condition: template
+    value_template: "{{ trigger.event.data.distance_km <= max_distance }}"
+  - condition: template
+    value_template: "{{ not species or trigger.event.data.species in species }}"
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: !input title
+    message: >-
+      {{ trigger.event.data.description }}
+      {%- if trigger.event.data.address %}, {{ trigger.event.data.address }}{% endif %}
+    data:
+      tag: "srva-{{ trigger.event.data.id }}"
