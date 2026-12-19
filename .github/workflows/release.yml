@@ -1,15 +1,29 @@
 name: Release
 
-# Push a tag vX.Y.Z to publish a release (notes from .github/release-notes/vX.Y.Z.md),
-# or publish a release by hand in GitHub (that pushes the tag too): either way
-# srva.zip (the integration, card included) and srva-card.js are attached, so the
-# Marketplace counts downloads. One trigger only, so two runs never race.
+# Publishes a release with srva.zip (the integration, card included) and
+# srva-card.js attached, so the Marketplace counts downloads. Notes come from
+# .github/release-notes/vX.Y.Z.md.
+#
+# - Raise "version" in manifest.json on main: the release vX.Y.Z is created by
+#   itself (nothing happens if it already exists).
+# - Or push a tag vX.Y.Z, or publish a release by hand in GitHub: the files are
+#   attached to it.
+# A tag created by this workflow starts no second run, so two runs never race.
 on:
   push:
+    branches: [main]
+    paths:
+      - custom_components/srva/manifest.json
+      - .github/workflows/release.yml
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -17,31 +31,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Check manifest version matches the tag
+      - name: Work out the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
           VERSION=$(jq -r .version custom_components/srva/manifest.json)
-          if [ "$TAG" != "$VERSION" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $VERSION"
-            exit 1
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            if [ "${TAG#v}" != "$VERSION" ]; then
+              echo "::error::Tag $TAG does not match manifest version $VERSION"
+              exit 1
+            fi
+          else
+            TAG="v$VERSION"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Release $TAG already exists; nothing to do."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Build release files
+        if: steps.version.outputs.skip != 'true'
         run: |
           cd custom_components/srva
           zip -r "$GITHUB_WORKSPACE/srva.zip" . -x '__pycache__/*' '*/__pycache__/*'
           cp frontend/srva-card.js "$GITHUB_WORKSPACE/srva-card.js"
       - name: Create the release, or attach the files to one published by hand
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          sleep 10  # a release published by hand may still be saving
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" srva.zip srva-card.js --clobber
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            sleep 10  # a release published by hand may still be saving
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" srva.zip srva-card.js --clobber
             exit 0
           fi
-          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
+          NOTES=".github/release-notes/${TAG}.md"
           if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
-          PRE=""
-          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" srva.zip srva-card.js \
-            --title "$GITHUB_REF_NAME" --verify-tag $PRE "${ARGS[@]}"
+          case "$TAG" in *-*) ARGS+=(--prerelease);; *) ARGS+=(--latest);; esac
+          # On a tag push the tag exists; on main the release creates it at this commit.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then ARGS+=(--verify-tag); else ARGS+=(--target "$GITHUB_SHA"); fi
+          gh release create "$TAG" srva.zip srva-card.js --title "$TAG" "${ARGS[@]}"
