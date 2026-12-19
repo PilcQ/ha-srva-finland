@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.7.1";
+const CARD_VERSION = "0.8.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -36,6 +36,10 @@ const STRINGS = {
     no_device: "SRVA Finland integration not found. Add it first.",
     within: "within {r} km",
     source: "Data: Finnish Wildlife Agency, Oma riista",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
+    recenter: "Back to the area",
+    details: "Details",
   },
   fi: {
     title: "Riistaonnettomuudet",
@@ -52,6 +56,10 @@ const STRINGS = {
     no_device: "SRVA Finland -integraatiota ei löytynyt. Lisää se ensin.",
     within: "{r} km:n säteellä",
     source: "Lähde: Suomen riistakeskus, Oma riista",
+    zoom_in: "Lähennä",
+    zoom_out: "Loitonna",
+    recenter: "Takaisin alueeseen",
+    details: "Lisätiedot",
   },
   sv: {
     title: "Viltolyckor",
@@ -68,6 +76,10 @@ const STRINGS = {
     no_device: "Integrationen SRVA Finland hittades inte. Lägg till den först.",
     within: "inom {r} km",
     source: "Källa: Finlands viltcentral, Oma riista",
+    zoom_in: "Zooma in",
+    zoom_out: "Zooma ut",
+    recenter: "Tillbaka till området",
+    details: "Detaljer",
   },
 };
 
@@ -109,55 +121,425 @@ export function discover(hass, deviceId) {
   return found;
 }
 
-/** Zone whose centre is within this many metres of the area centre counts as its home. */
-const ZONE_MATCH_M = 1500;
-
-function metres(lat1, lon1, lat2, lon2) {
-  const rad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * rad;
-  const dLon = (lon2 - lon1) * rad;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(a));
-}
-
 /**
- * Entities for the card's map: the area's own zone (the home icon), the
- * latest accident with its red ring, and a pin per other accident.
+ * What the card's map shows: the area centre and radius, and a pin per
+ * accident of the area (its geo_location entities), the latest accident
+ * with its red ring instead of its ordinary pin.
  */
-export function mapEntities(hass, deviceId, ents) {
+export function mapData(hass, deviceId, ents) {
   const device = hass?.devices?.[deviceId];
   const entryIds = device?.config_entries || [];
   const states = hass?.states || {};
-  const latest = ents.latest_accident ? states[ents.latest_accident] : undefined;
-  const latestId = latest?.attributes?.id;
-  const hasLatest = latest && latest.attributes?.latitude != null;
-  const pins = Object.values(states)
-    .filter((s) => s.entity_id.startsWith("geo_location.") && s.attributes?.source === DOMAIN)
-    .filter((s) =>
-      s.attributes.config_entry_id
-        ? entryIds.includes(s.attributes.config_entry_id)
-        : s.attributes.area === device?.name,
-    )
-    .filter((s) => !(hasLatest && latestId && s.attributes.id === latestId))
-    .map((s) => s.entity_id)
-    .sort();
-
   const area = states[ents.accidents_30d]?.attributes || states[ents.accidents_7d]?.attributes || {};
-  let zone;
-  if (area.area_latitude != null && area.area_longitude != null) {
-    let best = ZONE_MATCH_M;
-    for (const s of Object.values(states)) {
-      if (!s.entity_id.startsWith("zone.") || s.attributes?.passive) continue;
-      const { latitude, longitude } = s.attributes || {};
-      if (latitude == null || longitude == null) continue;
-      const d = metres(area.area_latitude, area.area_longitude, latitude, longitude);
-      if (d < best) {
-        best = d;
-        zone = s.entity_id;
+  const lat = Number(area.area_latitude ?? hass?.config?.latitude);
+  const lon = Number(area.area_longitude ?? hass?.config?.longitude);
+  const latest = ents.latest_accident ? states[ents.latest_accident] : undefined;
+  const la = latest?.attributes || {};
+  const hasLatest = Number.isFinite(Number(la.latitude)) && Number.isFinite(Number(la.longitude));
+  const pin = (entityId, a, isLatest) => ({
+    entity_id: entityId,
+    id: a.id,
+    lat: Number(a.latitude),
+    lon: Number(a.longitude),
+    species: a.species,
+    species_name: a.species_name,
+    event_name: a.event_name,
+    address: a.address,
+    time: a.time,
+    distance_km: a.distance_km,
+    latest: isLatest,
+  });
+  const pins = Object.values(states)
+    .filter((st) => st.entity_id.startsWith("geo_location.") && st.attributes?.source === DOMAIN)
+    .filter((st) =>
+      st.attributes.config_entry_id
+        ? entryIds.includes(st.attributes.config_entry_id)
+        : st.attributes.area === device?.name,
+    )
+    .filter((st) => !(hasLatest && la.id && st.attributes.id === la.id))
+    .map((st) => pin(st.entity_id, st.attributes, false))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  if (hasLatest) pins.push(pin(ents.latest_accident, la, true));
+  return {
+    lat,
+    lon,
+    radius: Number(area.radius_km) || null,
+    pins,
+    key: [lat, lon, area.radius_km, ...pins.map((p) => `${p.entity_id}:${p.id}:${p.latest}:${p.address}`)].join("|"),
+  };
+}
+
+// --- OpenStreetMap map (same approach as the Baltic Marine map card) ---------
+// No libraries: tiles are plain images in Web Mercator, the radius an SVG
+// layer and the pins HTML on top.
+
+const TILE = 256;
+const MIN_ZOOM = 5;
+const MAX_ZOOM = 17;
+const PIN_SIZE = 30;
+export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const OSM_ATTRIBUTION =
+  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+
+const worldSize = (z) => TILE * 2 ** z;
+
+/** Latitude/longitude -> world pixels at zoom z. */
+export function project(lat, lon, z) {
+  const size = worldSize(z);
+  const phi = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  return {
+    x: ((lon + 180) / 360) * size,
+    y: ((1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2) * size,
+  };
+}
+
+/** World pixels at zoom z -> latitude/longitude. */
+export function unproject(x, y, z) {
+  const size = worldSize(z);
+  const n = Math.PI - (2 * Math.PI * y) / size;
+  return { lat: (180 / Math.PI) * Math.atan(Math.sinh(n)), lon: (x / size) * 360 - 180 };
+}
+
+const pxPerMetre = (lat, z) => worldSize(z) / (40075016.686 * Math.cos((lat * Math.PI) / 180));
+
+/** Largest whole zoom at which a circle of radiusKm fits in w x h pixels. */
+export function fitZoom(lat, radiusKm, w, h) {
+  const metresPerPx = (2 * radiusKm * 1000 * 1.1) / Math.max(64, Math.min(w, h));
+  const z = Math.log2((40075016.686 * Math.cos((lat * Math.PI) / 180)) / (TILE * metresPerPx));
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.floor(z)));
+}
+
+/** Tile address of a template: {z}/{x}/{y} and the optional {s} subdomain. */
+export function tileUrl(template, z, x, y) {
+  return template
+    .replace("{z}", z)
+    .replace("{x}", x)
+    .replace("{y}", y)
+    .replace("{s}", "abc"[(x + y) % 3]);
+}
+
+const MAP_STYLE = `
+  .map { position: relative; margin: 12px 0 0; border-radius: 12px; overflow: hidden; touch-action: pan-y;
+         user-select: none; cursor: grab; background: #e8e4dc; outline: none; }
+  .map.dark { background: #262b30; }
+  .map[hidden] { display: none; }
+  .map:active { cursor: grabbing; }
+  .map .tiles, .map .pins, .map svg { position: absolute; inset: 0; }
+  .map .tiles img { position: absolute; top: 0; left: 0; width: ${TILE}px; height: ${TILE}px; pointer-events: none; }
+  .map .tiles img.missing { visibility: hidden; }
+  .map.dark:not(.own-tiles) .tiles img { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+  .map svg { width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .map .radius { fill: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent);
+                 stroke: var(--primary-color, #03a9f4); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  .map .pins { pointer-events: none; }
+  .map .home, .map .pin { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+  .map .home span { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%;
+                    display: flex; align-items: center; justify-content: center; color: #fff;
+                    background: var(--primary-color, #03a9f4); border: 2px solid #fff; box-sizing: border-box;
+                    box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .map .home ha-icon { --mdc-icon-size: 16px; }
+  .map .pin { pointer-events: auto; cursor: pointer; }
+  .map .pin img { position: absolute; width: ${PIN_SIZE}px; height: ${PIN_SIZE}px; left: -${PIN_SIZE / 2}px;
+                  top: -${PIN_SIZE / 2}px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+  .map .pin.latest img { width: ${PIN_SIZE + 8}px; height: ${PIN_SIZE + 8}px; left: -${PIN_SIZE / 2 + 4}px;
+                         top: -${PIN_SIZE / 2 + 4}px; }
+  .map .pin.selected img { outline: 3px solid var(--primary-color, #03a9f4); border-radius: 50%; }
+  .map .controls { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .map button { font: inherit; border: none; border-radius: 8px; cursor: pointer; background: var(--card-background-color, #fff);
+                color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .map .controls button { width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0;
+                          display: flex; align-items: center; justify-content: center; }
+  .map .controls ha-icon { --mdc-icon-size: 18px; }
+  .map .popup { position: absolute; z-index: 3; min-width: 170px; max-width: 240px; padding: 10px 12px; border-radius: 12px;
+                background: var(--card-background-color, #fff); color: var(--primary-text-color);
+                box-shadow: 0 4px 16px rgba(0,0,0,.3); cursor: default; font-size: 0.88em; }
+  .map .popup .pname { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .map .popup .more { margin-top: 8px; width: 100%; padding: 6px; box-shadow: none;
+                      background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .map .attr { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 1px 6px; font-size: 10px;
+               background: rgba(255,255,255,.75); color: #333; border-top-left-radius: 6px; }
+  .map .attr a { color: inherit; }
+  .map.dark .attr { background: rgba(0,0,0,.55); color: #ddd; }
+  .map [hidden] { display: none !important; }
+`;
+
+/** The map element inside the SRVA card. */
+class SrvaMap {
+  constructor(el, card) {
+    this.el = el;
+    this.card = card;
+    this.tiles = new Map(); // "z/x/y" -> <img>
+    this.view = null; // {lat, lon, z}; null = fit the area
+    this.selected = null; // entity_id
+    el.tabIndex = 0;
+    el.innerHTML = `<div class="tiles"></div><svg></svg><div class="pins"></div><div class="popup" hidden></div>
+      <div class="controls">
+        <button class="zin" type="button">+</button>
+        <button class="zout" type="button">−</button>
+        <button class="fit" type="button"><ha-icon icon="mdi:crosshairs-gps"></ha-icon></button>
+      </div>
+      <div class="attr">${OSM_ATTRIBUTION}</div>`;
+    el.querySelector(".zin").addEventListener("click", () => this.zoomBy(1));
+    el.querySelector(".zout").addEventListener("click", () => this.zoomBy(-1));
+    el.querySelector(".fit").addEventListener("click", () => {
+      this.view = null;
+      this.selected = null;
+      this.draw();
+    });
+    el.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest(".controls, .popup")) return;
+      const r = el.getBoundingClientRect();
+      this.zoomBy(1, ev.clientX - r.left, ev.clientY - r.top);
+    });
+    el.addEventListener(
+      "wheel",
+      (ev) => {
+        // Plain scrolling scrolls the dashboard; Ctrl/⌘ + wheel zooms the map.
+        if (!ev.ctrlKey && !ev.metaKey) return;
+        ev.preventDefault();
+        const r = el.getBoundingClientRect();
+        this.zoomBy(ev.deltaY < 0 ? 1 : -1, ev.clientX - r.left, ev.clientY - r.top);
+      },
+      { passive: false },
+    );
+    el.addEventListener("keydown", (ev) => {
+      const step = { ArrowLeft: [-64, 0], ArrowRight: [64, 0], ArrowUp: [0, -64], ArrowDown: [0, 64] }[ev.key];
+      if (step) {
+        ev.preventDefault();
+        this.panBy(step[0], step[1]);
+      } else if (ev.key === "+" || ev.key === "=") this.zoomBy(1);
+      else if (ev.key === "-") this.zoomBy(-1);
+      else if (ev.key === "Escape") this.select(null);
+    });
+    this.setupDrag();
+    this.resize = new ResizeObserver(() => this.draw());
+    this.resize.observe(el);
+  }
+
+  setupDrag() {
+    const el = this.el;
+    const pointers = new Map();
+    let moved = false;
+    let pinch = null;
+    let downTarget = null;
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest(".controls, .popup, .attr")) return;
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      moved = false;
+      downTarget = ev.composedPath()[0];
+      // Touch: one finger scrolls the dashboard (touch-action: pan-y), two pan and zoom.
+      if (ev.pointerType !== "touch" || pointers.size === 2) el.setPointerCapture(ev.pointerId);
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+      }
+    });
+    el.addEventListener("pointermove", (ev) => {
+      const prev = pointers.get(ev.pointerId);
+      if (!prev) return;
+      if (ev.pointerType === "touch" && pointers.size < 2) return;
+      const cur = { x: ev.clientX, y: ev.clientY };
+      pointers.set(ev.pointerId, cur);
+      if (pointers.size === 2 && pinch) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (Math.abs(Math.log2(d / pinch.d)) >= 0.6) {
+          const r = el.getBoundingClientRect();
+          this.zoomBy(d > pinch.d ? 1 : -1, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+          pinch.d = d;
+        }
+        moved = true;
+        return;
+      }
+      const dx = cur.x - prev.x;
+      const dy = cur.y - prev.y;
+      if (!moved && Math.hypot(dx, dy) < 3) {
+        pointers.set(ev.pointerId, prev);
+        return;
+      }
+      moved = true;
+      this.panBy(-dx, -dy);
+    });
+    const end = (ev) => {
+      if (!pointers.has(ev.pointerId)) return;
+      pointers.delete(ev.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (!moved && ev.type === "pointerup") {
+        const pin = downTarget?.closest?.(".pin");
+        this.select(pin ? pin.dataset.entity : null);
+      }
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  }
+
+  update(data, options) {
+    const changed = data.key !== this.data?.key;
+    this.data = data;
+    this.options = options;
+    if (this.selected && !data.pins.some((p) => p.entity_id === this.selected)) this.selected = null;
+    if (changed || options.key !== this.optionsKey) {
+      this.optionsKey = options.key;
+      this.draw();
+    }
+  }
+
+  destroy() {
+    this.resize.disconnect();
+  }
+
+  currentView() {
+    if (this.view) return this.view;
+    const d = this.data;
+    const w = this.el.clientWidth || 400;
+    const h = this.el.clientHeight || 225;
+    const z = Number(this.options.zoom) || fitZoom(d.lat, d.radius || 15, w, h);
+    return { lat: d.lat, lon: d.lon, z: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z)) };
+  }
+
+  panBy(dx, dy) {
+    if (!this.data) return;
+    const v = this.currentView();
+    const c = project(v.lat, v.lon, v.z);
+    const p = unproject(c.x + dx, c.y + dy, v.z);
+    this.view = { lat: p.lat, lon: p.lon, z: v.z };
+    this.draw();
+  }
+
+  /** Zoom one step, keeping the point under (px, py) in place. */
+  zoomBy(step, px, py) {
+    if (!this.data) return;
+    const v = this.currentView();
+    const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.z + step));
+    if (z === v.z) return;
+    const ox = px === undefined ? 0 : px - this.el.clientWidth / 2;
+    const oy = py === undefined ? 0 : py - this.el.clientHeight / 2;
+    const c = project(v.lat, v.lon, v.z);
+    const anchor = unproject(c.x + ox, c.y + oy, v.z);
+    const a = project(anchor.lat, anchor.lon, z);
+    const p = unproject(a.x - ox, a.y - oy, z);
+    this.view = { lat: p.lat, lon: p.lon, z };
+    this.draw();
+  }
+
+  select(entityId) {
+    this.selected = entityId;
+    this.drawPins();
+  }
+
+  draw() {
+    const d = this.data;
+    if (!d || !Number.isFinite(d.lat) || !Number.isFinite(d.lon)) return;
+    const w = this.el.clientWidth;
+    const h = this.el.clientHeight;
+    if (!w || !h) return;
+    const view = this.currentView();
+    const c = project(view.lat, view.lon, view.z);
+    this.toScreen = (lat, lon) => {
+      const p = project(lat, lon, view.z);
+      return { x: p.x - c.x + w / 2, y: p.y - c.y + h / 2 };
+    };
+    this.drawTiles(view, c, w, h);
+    const o = this.toScreen(d.lat, d.lon);
+    this.el.querySelector("svg").innerHTML = d.radius
+      ? `<circle class="radius" cx="${o.x}" cy="${o.y}" r="${d.radius * 1000 * pxPerMetre(d.lat, view.z)}"/>`
+      : "";
+    this.drawPins();
+    this.el.classList.toggle("dark", this.options.dark);
+    this.el.classList.toggle("own-tiles", Boolean(this.options.tile_url));
+    const tr = this.options.text;
+    this.el.querySelector(".zin").title = tr.zoom_in;
+    this.el.querySelector(".zout").title = tr.zoom_out;
+    this.el.querySelector(".fit").title = tr.recenter;
+  }
+
+  drawTiles(view, c, w, h) {
+    const layer = this.el.querySelector(".tiles");
+    const z = view.z;
+    const n = 2 ** z;
+    const template = this.options.tile_url || OSM_TILES;
+    const x0 = Math.floor((c.x - w / 2) / TILE);
+    const x1 = Math.floor((c.x + w / 2) / TILE);
+    const y0 = Math.max(0, Math.floor((c.y - h / 2) / TILE));
+    const y1 = Math.min(n - 1, Math.floor((c.y + h / 2) / TILE));
+    const want = new Set();
+    for (let tx = x0; tx <= x1; tx++) {
+      for (let ty = y0; ty <= y1; ty++) {
+        const key = `${template}|${z}/${tx}/${ty}`;
+        want.add(key);
+        let img = this.tiles.get(key);
+        if (!img) {
+          img = document.createElement("img");
+          img.alt = "";
+          img.draggable = false;
+          img.decoding = "async";
+          // Home Assistant sends no Referer to other sites, but the OpenStreetMap
+          // tile usage policy requires one: send the origin only.
+          img.referrerPolicy = "strict-origin-when-cross-origin";
+          img.addEventListener("error", () => img.classList.add("missing"));
+          img.src = tileUrl(template, z, ((tx % n) + n) % n, ty);
+          this.tiles.set(key, img);
+          layer.appendChild(img);
+        }
+        img.style.transform = `translate(${Math.round(tx * TILE - c.x + w / 2)}px, ${Math.round(ty * TILE - c.y + h / 2)}px)`;
+      }
+    }
+    for (const [key, img] of this.tiles) {
+      if (!want.has(key)) {
+        img.remove();
+        this.tiles.delete(key);
       }
     }
   }
-  return [...(zone ? [zone] : []), ...(hasLatest ? [ents.latest_accident] : []), ...pins];
+
+  drawPins() {
+    const d = this.data;
+    if (!d || !this.toScreen) return;
+    const w = this.el.clientWidth;
+    const h = this.el.clientHeight;
+    const hass = this.card._hass;
+    const o = this.toScreen(d.lat, d.lon);
+    // Oldest first, the latest accident last so that it is drawn on top.
+    const pins = [...d.pins].sort((a, b) => (a.latest - b.latest) || String(a.time).localeCompare(String(b.time)));
+    this.el.querySelector(".pins").innerHTML =
+      `<div class="home" style="transform: translate(${o.x.toFixed(1)}px, ${o.y.toFixed(1)}px)"><span><ha-icon icon="mdi:home"></ha-icon></span></div>` +
+      pins
+        .map((p) => {
+          const at = this.toScreen(p.lat, p.lon);
+          if (at.x < -40 || at.y < -40 || at.x > w + 40 || at.y > h + 40) return "";
+          const k = SPECIES_COLORS[p.species] ? p.species : "other";
+          const src = `/srva/icons/${p.latest ? "latest_" : ""}${k}.svg?v=${CARD_VERSION}`;
+          const cls = `pin${p.latest ? " latest" : ""}${p.entity_id === this.selected ? " selected" : ""}`;
+          return `<div class="${cls}" data-entity="${esc(p.entity_id)}" title="${esc(p.species_name)}"
+              style="transform: translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)">
+              <img src="${src}" alt="${esc(p.species_name)}" draggable="false"></div>`;
+        })
+        .join("");
+    const popup = this.el.querySelector(".popup");
+    const p = d.pins.find((x) => x.entity_id === this.selected);
+    if (!p) {
+      popup.hidden = true;
+      return;
+    }
+    const at = this.toScreen(p.lat, p.lon);
+    const lines = [
+      this.options.show_address ? p.address : null,
+      formatDateTime(hass, p.time),
+      p.distance_km != null ? `${formatNumber(hass, p.distance_km, 1)} km` : null,
+    ].filter(Boolean);
+    popup.innerHTML = `<div class="pname">${speciesPic(p.species, 20)} ${esc(p.species_name)}
+        <span class="sub">(${esc(p.event_name)})</span></div>
+      ${lines.map((x) => `<div class="sub">${esc(x)}</div>`).join("")}
+      <button type="button" class="more">${esc(this.options.text.details)}</button>`;
+    popup.hidden = false;
+    const pw = popup.offsetWidth;
+    const ph = popup.offsetHeight;
+    let top = at.y - ph - PIN_SIZE / 2 - 8;
+    if (top < 8) top = at.y + PIN_SIZE / 2 + 8;
+    popup.style.left = `${Math.min(Math.max(8, at.x - pw / 2), w - pw - 8)}px`;
+    popup.style.top = `${Math.max(8, Math.min(top, h - ph - 8))}px`;
+    popup.querySelector(".more").addEventListener("click", () => this.card._moreInfo(p.entity_id));
+  }
 }
 
 function num(state) {
@@ -256,7 +638,7 @@ export function formatDateTime(hass, iso) {
   return `${dateText} ${time}`;
 }
 
-const STYLE = `
+const CARD_STYLE = `
   ha-card { padding: 16px; }
   .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .title { font-size: 1.2em; font-weight: 500; }
@@ -285,11 +667,11 @@ const STYLE = `
           white-space: nowrap; }
   .latest .what { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
   .empty { color: var(--secondary-text-color); }
-  .map { margin: 12px -4px 0; border-radius: 12px; overflow: hidden; }
-  .map:empty { display: none; }
-  .map > * { --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-border-radius: 12px; }
   .footer { margin-top: 10px; font-size: 0.7em; color: var(--secondary-text-color); }
 `;
+
+const STYLE = CARD_STYLE + MAP_STYLE;
+
 
 export function speciesColor(key) {
   return SPECIES_COLORS[key] || SPECIES_COLORS.other;
@@ -345,7 +727,7 @@ class SrvaCard extends HTMLElement {
       this.attachShadow({ mode: "open" });
       // The map keeps its element between updates; only the text parts are redrawn.
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>
-        <div id="top"></div><div class="map" id="map"></div><div id="rest"></div></ha-card>`;
+        <div id="top"></div><div class="map" id="map" hidden></div><div id="rest"></div></ha-card>`;
     }
     const root = this.shadowRoot;
     root.getElementById("top").innerHTML = top;
@@ -355,40 +737,40 @@ class SrvaCard extends HTMLElement {
     });
   }
 
-  /** The built-in Map card inside this card, fed with the area's entities. */
-  async _updateMap(entities) {
+  /** The OpenStreetMap map at the top of the card. */
+  _updateMap(data) {
     const holder = this.shadowRoot.getElementById("map");
-    if (!this._config.show_map || !entities.length) {
-      holder.replaceChildren();
-      this._mapKey = undefined;
-      return;
-    }
-    const config = {
-      type: "map",
-      entities,
-      auto_fit: true,
-      fit_zones: true,
-      aspect_ratio: this._config.map_aspect_ratio || "16:9",
-      theme_mode: this._config.map_theme || "auto",
+    const show = this._config.show_map && data && Number.isFinite(data.lat) && Number.isFinite(data.lon);
+    holder.hidden = !show;
+    if (!show) return;
+    const ratio = String(this._config.map_aspect_ratio || "16:9").split(":").map(Number);
+    holder.style.aspectRatio = ratio.length === 2 && ratio[0] > 0 && ratio[1] > 0 ? `${ratio[0]} / ${ratio[1]}` : "16 / 9";
+    if (!this._map) this._map = new SrvaMap(holder, this);
+    const theme = this._config.map_theme || "auto";
+    const dark = theme === "dark" || (theme === "auto" && Boolean(this._hass?.themes?.darkMode));
+    const l = lang(this._hass);
+    const options = {
+      dark,
+      tile_url: this._config.tile_url || "",
+      zoom: this._config.map_zoom,
+      show_address: this._config.show_address,
+      text: { zoom_in: t(l, "zoom_in"), zoom_out: t(l, "zoom_out"), recenter: t(l, "recenter"), details: t(l, "details") },
     };
-    const key = JSON.stringify(config);
-    if (key !== this._mapKey) {
-      this._mapKey = key;
-      if (!this._map) {
-        try {
-          const helpers = await window.loadCardHelpers?.();
-          if (!helpers || this._mapKey !== key) return;
-          this._map = helpers.createCardElement(config);
-        } catch (_e) {
-          return; // No map on Home Assistant versions without card helpers.
-        }
-      } else {
-        this._map.setConfig(config);
-      }
+    options.key = JSON.stringify(options);
+    this._map.update(data, options);
+  }
+
+  disconnectedCallback() {
+    this._map?.destroy();
+    this._map = undefined;
+    if (this.shadowRoot) {
+      const holder = this.shadowRoot.getElementById("map");
+      if (holder) holder.replaceChildren();
     }
-    if (!this._map) return;
-    this._map.hass = this._hass;
-    if (this._map.parentNode !== holder) holder.replaceChildren(this._map);
+  }
+
+  connectedCallback() {
+    if (this._hass && this._config) this._render();
   }
 
   _render() {
@@ -399,7 +781,7 @@ class SrvaCard extends HTMLElement {
     const ents = deviceId ? discover(hass, deviceId) : {};
     if (!ents.accidents_7d) {
       this._paint(`<div class="empty">${esc(t(l, "no_device"))}</div>`);
-      this._updateMap([]);
+      this._updateMap(null);
       return;
     }
     const s7 = this._state(ents.accidents_7d);
@@ -466,7 +848,7 @@ class SrvaCard extends HTMLElement {
       ${body}
       <div class="footer">${esc(t(l, "source"))}</div>`,
     );
-    this._updateMap(mapEntities(hass, deviceId, ents));
+    this._updateMap(mapData(hass, deviceId, ents));
   }
 }
 
@@ -482,12 +864,15 @@ class SrvaCardEditor extends HTMLElement {
       name: "map_aspect_ratio",
       selector: { select: { mode: "dropdown", options: ["16:9", "4:3", "1:1", "2:1"] } },
     },
+    { name: "map_theme", selector: { select: { mode: "dropdown", options: ["auto", "light", "dark"] } } },
+    { name: "map_zoom", selector: { number: { min: MIN_ZOOM, max: MAX_ZOOM, mode: "box" } } },
+    { name: "tile_url", selector: { text: {} } },
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)" },
   };
 
   set hass(hass) {
@@ -515,7 +900,7 @@ class SrvaCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     this._form.schema = SrvaCardEditor.schema;
-    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", ...this._config };
+    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", map_theme: "auto", ...this._config };
   }
 }
 
