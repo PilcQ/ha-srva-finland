@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.9.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -40,6 +40,9 @@ const STRINGS = {
     zoom_out: "Zoom out",
     recenter: "Back to the area",
     details: "Details",
+    open_maps: "Open in maps",
+    fullscreen: "Full screen",
+    close: "Close",
   },
   fi: {
     title: "Riistaonnettomuudet",
@@ -60,6 +63,9 @@ const STRINGS = {
     zoom_out: "Loitonna",
     recenter: "Takaisin alueeseen",
     details: "Lisätiedot",
+    open_maps: "Avaa kartassa",
+    fullscreen: "Koko näyttö",
+    close: "Sulje",
   },
   sv: {
     title: "Viltolyckor",
@@ -80,6 +86,9 @@ const STRINGS = {
     zoom_out: "Zooma ut",
     recenter: "Tillbaka till området",
     details: "Detaljer",
+    open_maps: "Öppna i kartor",
+    fullscreen: "Helskärm",
+    close: "Stäng",
   },
 };
 
@@ -218,6 +227,29 @@ export function tileUrl(template, z, x, y) {
     .replace("{s}", "abc"[(x + y) % 3]);
 }
 
+/** Whether the dashboard runs on an iPhone or iPad (also the Home Assistant app). */
+function isApple() {
+  const ua = navigator.userAgent || "";
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+/**
+ * Link that opens a place in a maps app: Apple Maps on iPhone and iPad,
+ * Google Maps on Android (the app if installed, otherwise the web), and
+ * OpenStreetMap elsewhere. map_app picks one by hand.
+ */
+export function mapsUrl(lat, lon, label, app = "auto") {
+  const ll = `${Number(lat).toFixed(6)},${Number(lon).toFixed(6)}`;
+  let which = app;
+  if (which === "auto") {
+    const ua = typeof navigator === "undefined" ? "" : navigator.userAgent || "";
+    which = isApple() ? "apple" : /Android/.test(ua) ? "google" : "osm";
+  }
+  if (which === "apple") return `https://maps.apple.com/?ll=${ll}&q=${encodeURIComponent(label || ll)}`;
+  if (which === "google") return `https://www.google.com/maps/search/?api=1&query=${ll}`;
+  return `https://www.openstreetmap.org/?mlat=${Number(lat).toFixed(6)}&mlon=${Number(lon).toFixed(6)}#map=16/${ll.replace(",", "/")}`;
+}
+
 const MAP_STYLE = `
   .map { position: relative; margin: 12px 0 0; border-radius: 12px; overflow: hidden; touch-action: pan-y;
          user-select: none; cursor: grab; background: #e8e4dc; outline: none; }
@@ -250,12 +282,19 @@ const MAP_STYLE = `
   .map .controls button { width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0;
                           display: flex; align-items: center; justify-content: center; }
   .map .controls ha-icon { --mdc-icon-size: 18px; }
-  .map .popup { position: absolute; z-index: 3; min-width: 170px; max-width: 240px; padding: 10px 12px; border-radius: 12px;
+  .map .popup { position: absolute; z-index: 3; min-width: 200px; max-width: 260px; padding: 10px 12px; border-radius: 12px;
                 background: var(--card-background-color, #fff); color: var(--primary-text-color);
                 box-shadow: 0 4px 16px rgba(0,0,0,.3); cursor: default; font-size: 0.88em; }
   .map .popup .pname { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-  .map .popup .more { margin-top: 8px; width: 100%; padding: 6px; box-shadow: none;
-                      background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .map .popup .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .map .popup .more, .map .popup .maps { flex: 1; padding: 6px; box-shadow: none; border-radius: 8px; text-align: center;
+                      font-size: 0.95em; text-decoration: none; line-height: 1.4; white-space: nowrap; }
+  .map .popup .more { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .map .popup .maps { border: 1px solid var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
+  .map.full { position: fixed; inset: 0; z-index: 10; margin: 0; border-radius: 0; aspect-ratio: auto !important;
+              touch-action: none; }
+  .map.full .controls { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); }
+  .map.full .attr { padding-bottom: calc(1px + env(safe-area-inset-bottom, 0px)); }
   .map .attr { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 1px 6px; font-size: 10px;
                background: rgba(255,255,255,.75); color: #333; border-top-left-radius: 6px; }
   .map .attr a { color: inherit; }
@@ -265,9 +304,11 @@ const MAP_STYLE = `
 
 /** The map element inside the SRVA card. */
 class SrvaMap {
-  constructor(el, card) {
+  constructor(el, card, full = false) {
     this.el = el;
     this.card = card;
+    this.full = full;
+    el.classList.toggle("full", full);
     this.tiles = new Map(); // "z/x/y" -> <img>
     this.view = null; // {lat, lon, z}; null = fit the area
     this.selected = null; // entity_id
@@ -277,6 +318,7 @@ class SrvaMap {
         <button class="zin" type="button">+</button>
         <button class="zout" type="button">−</button>
         <button class="fit" type="button"><ha-icon icon="mdi:crosshairs-gps"></ha-icon></button>
+        <button class="full-btn" type="button"><ha-icon icon="${full ? "mdi:close" : "mdi:fullscreen"}"></ha-icon></button>
       </div>
       <div class="attr">${OSM_ATTRIBUTION}</div>`;
     el.querySelector(".zin").addEventListener("click", () => this.zoomBy(1));
@@ -286,6 +328,9 @@ class SrvaMap {
       this.selected = null;
       this.draw();
     });
+    el.querySelector(".full-btn").addEventListener("click", () =>
+      full ? card._closeFullMap() : card._openFullMap(),
+    );
     el.addEventListener("dblclick", (ev) => {
       if (ev.target.closest(".controls, .popup")) return;
       const r = el.getBoundingClientRect();
@@ -309,7 +354,10 @@ class SrvaMap {
         this.panBy(step[0], step[1]);
       } else if (ev.key === "+" || ev.key === "=") this.zoomBy(1);
       else if (ev.key === "-") this.zoomBy(-1);
-      else if (ev.key === "Escape") this.select(null);
+      else if (ev.key === "Escape") {
+        if (this.selected === null && full) card._closeFullMap();
+        else this.select(null);
+      }
     });
     this.setupDrag();
     this.resize = new ResizeObserver(() => this.draw());
@@ -327,25 +375,40 @@ class SrvaMap {
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       moved = false;
       downTarget = ev.composedPath()[0];
-      // Touch: one finger scrolls the dashboard (touch-action: pan-y), two pan and zoom.
-      if (ev.pointerType !== "touch" || pointers.size === 2) el.setPointerCapture(ev.pointerId);
+      // Touch in the card: one finger scrolls the dashboard (touch-action: pan-y) and
+      // two fingers move and zoom the map. In full screen one finger moves it too.
+      if (ev.pointerType !== "touch" || this.full || pointers.size === 2) el.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+        el.setPointerCapture(ev.pointerId);
+        for (const id of pointers.keys()) {
+          try {
+            el.setPointerCapture(id);
+          } catch (_e) {
+            // The first finger may have been taken by page scrolling already.
+          }
+        }
       }
     });
     el.addEventListener("pointermove", (ev) => {
       const prev = pointers.get(ev.pointerId);
       if (!prev) return;
-      if (ev.pointerType === "touch" && pointers.size < 2) return;
+      if (ev.pointerType === "touch" && !this.full && pointers.size < 2) return;
       const cur = { x: ev.clientX, y: ev.clientY };
       pointers.set(ev.pointerId, cur);
       if (pointers.size === 2 && pinch) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        // Both fingers moving together drag the map; spreading or pinching zooms.
+        if (mx !== pinch.mx || my !== pinch.my) this.panBy(pinch.mx - mx, pinch.my - my);
+        pinch.mx = mx;
+        pinch.my = my;
         if (Math.abs(Math.log2(d / pinch.d)) >= 0.6) {
           const r = el.getBoundingClientRect();
-          this.zoomBy(d > pinch.d ? 1 : -1, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+          this.zoomBy(d > pinch.d ? 1 : -1, mx - r.left, my - r.top);
           pinch.d = d;
         }
         moved = true;
@@ -363,7 +426,11 @@ class SrvaMap {
     const end = (ev) => {
       if (!pointers.has(ev.pointerId)) return;
       pointers.delete(ev.pointerId);
-      if (pointers.size < 2) pinch = null;
+      if (pointers.size < 2) {
+        pinch = null;
+        // The finger left on the screen continues from where it is now.
+        for (const [id, p] of pointers) pointers.set(id, { ...p });
+      }
       if (!moved && ev.type === "pointerup") {
         const pin = downTarget?.closest?.(".pin");
         this.select(pin ? pin.dataset.entity : null);
@@ -424,6 +491,19 @@ class SrvaMap {
 
   select(entityId) {
     this.selected = entityId;
+    // Show the selected pin: move the map if it is off screen.
+    const p = entityId && this.data?.pins.find((x) => x.entity_id === entityId);
+    if (p && this.toScreen) {
+      const at = this.toScreen(p.lat, p.lon);
+      const w = this.el.clientWidth;
+      const h = this.el.clientHeight;
+      if (at.x < 30 || at.y < 30 || at.x > w - 30 || at.y > h - 30) {
+        const v = this.currentView();
+        this.view = { lat: p.lat, lon: p.lon, z: v.z };
+        this.draw();
+        return;
+      }
+    }
     this.drawPins();
   }
 
@@ -451,6 +531,7 @@ class SrvaMap {
     this.el.querySelector(".zin").title = tr.zoom_in;
     this.el.querySelector(".zout").title = tr.zoom_out;
     this.el.querySelector(".fit").title = tr.recenter;
+    this.el.querySelector(".full-btn").title = this.full ? tr.close : tr.fullscreen;
   }
 
   drawTiles(view, c, w, h) {
@@ -530,7 +611,11 @@ class SrvaMap {
     popup.innerHTML = `<div class="pname">${speciesPic(p.species, 20)} ${esc(p.species_name)}
         <span class="sub">(${esc(p.event_name)})</span></div>
       ${lines.map((x) => `<div class="sub">${esc(x)}</div>`).join("")}
-      <button type="button" class="more">${esc(this.options.text.details)}</button>`;
+      <div class="actions">
+        <a class="maps" href="${esc(mapsUrl(p.lat, p.lon, `${p.species_name} (${p.event_name})`, this.options.map_app))}"
+           target="_blank" rel="noopener noreferrer">${esc(this.options.text.open_maps)}</a>
+        <button type="button" class="more">${esc(this.options.text.details)}</button>
+      </div>`;
     popup.hidden = false;
     const pw = popup.offsetWidth;
     const ph = popup.offsetHeight;
@@ -659,6 +744,8 @@ const CARD_STYLE = `
   .section .label { font-size: 0.78em; color: var(--secondary-text-color); margin-bottom: 4px; }
   .list { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px 8px; font-size: 0.88em;
           align-items: center; }
+  .list .row { display: contents; cursor: pointer; }
+  .list .row > * { cursor: pointer; }
   .list .d { text-align: right; font-weight: 600; white-space: nowrap; }
   .list .t { text-align: right; color: var(--secondary-text-color); white-space: nowrap; }
   .pic { display: block; flex: none; }
@@ -735,6 +822,9 @@ class SrvaCard extends HTMLElement {
     root.querySelectorAll("#top [data-entity], #rest [data-entity]").forEach((el) => {
       el.addEventListener("click", () => this._moreInfo(el.dataset.entity));
     });
+    root.querySelectorAll("#rest [data-acc]").forEach((el) => {
+      el.addEventListener("click", () => this._showAccident(el.dataset.acc));
+    });
   }
 
   /** The OpenStreetMap map at the top of the card. */
@@ -754,13 +844,58 @@ class SrvaCard extends HTMLElement {
       tile_url: this._config.tile_url || "",
       zoom: this._config.map_zoom,
       show_address: this._config.show_address,
-      text: { zoom_in: t(l, "zoom_in"), zoom_out: t(l, "zoom_out"), recenter: t(l, "recenter"), details: t(l, "details") },
+      map_app: this._config.map_app || "auto",
+      text: Object.fromEntries(
+        ["zoom_in", "zoom_out", "recenter", "details", "open_maps", "fullscreen", "close"].map((k) => [k, t(l, k)]),
+      ),
     };
     options.key = JSON.stringify(options);
+    this._mapData = data;
+    this._mapOptions = options;
     this._map.update(data, options);
+    this._fullMap?.update(data, options);
+  }
+
+  /**
+   * The map over the whole screen, where one finger moves it. It lives on the
+   * page body, outside the dashboard, so no card layout can clip it.
+   */
+  _openFullMap() {
+    if (this._fullHost || !this._mapData) return;
+    const host = document.createElement("div");
+    host.setAttribute("data-srva-full-map", "");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${STYLE} .map.full { z-index: 2147483000; }</style><div class="map"></div>`;
+    document.body.appendChild(host);
+    this._fullHost = host;
+    this._fullMap = new SrvaMap(root.querySelector(".map"), this, true);
+    this._fullMap.view = this._map?.view ? { ...this._map.view } : null;
+    this._fullMap.selected = this._map?.selected ?? null;
+    this._fullMap.update(this._mapData, this._mapOptions);
+    this._fullMap.el.focus();
+  }
+
+  _closeFullMap() {
+    if (!this._fullHost) return;
+    this._fullMap.destroy();
+    this._fullHost.remove();
+    this._fullHost = undefined;
+    this._fullMap = undefined;
+  }
+
+  /** A row of the recent list: show it on the map, or open the list if it isn't there. */
+  _showAccident(accId) {
+    const pin = this._mapData?.pins.find((p) => String(p.id) === String(accId));
+    if (pin && this._map && !this.shadowRoot.getElementById("map").hidden) {
+      this._map.select(pin.entity_id);
+      this.shadowRoot.getElementById("map").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+    this._moreInfo(this._listEntity);
   }
 
   disconnectedCallback() {
+    this._closeFullMap();
     this._map?.destroy();
     this._map = undefined;
     if (this.shadowRoot) {
@@ -786,6 +921,7 @@ class SrvaCard extends HTMLElement {
     }
     const s7 = this._state(ents.accidents_7d);
     const s30 = this._state(ents.accidents_30d);
+    this._listEntity = ents.accidents_30d;
     const latest = this._state(ents.latest_accident);
     const dist = this._state(ents.latest_accident_distance);
     const risk = this._state(ents.elevated_risk);
@@ -827,14 +963,14 @@ class SrvaCard extends HTMLElement {
       if (this._config.show_list && items.length > 1) {
         const rows = items
           .map(
-            (i) => `${speciesPic(i.species)}
+            (i) => `<div class="row" data-acc="${esc(i.id)}">${speciesPic(i.species)}
               <span class="n">${esc(i.species_name)} <span class="sub">(${esc(i.event_name)})</span>${this._config.show_address && i.address ? `<div class="addr">${esc(i.address)}</div>` : ""}</span>
               <span class="d">${esc(formatNumber(hass, i.distance_km, 1))} km</span>
-              <span class="t">${esc(formatDateTime(hass, i.time))}</span>`,
+              <span class="t">${esc(formatDateTime(hass, i.time))}</span></div>`,
           )
           .join("");
         body += `<div class="section"><div class="label">${esc(t(l, "recent"))}</div>
-          <div class="list" data-entity="${esc(ents.accidents_30d)}">${rows}</div></div>`;
+          <div class="list">${rows}</div></div>`;
       }
     }
 
@@ -867,12 +1003,16 @@ class SrvaCardEditor extends HTMLElement {
     { name: "map_theme", selector: { select: { mode: "dropdown", options: ["auto", "light", "dark"] } } },
     { name: "map_zoom", selector: { number: { min: MIN_ZOOM, max: MAX_ZOOM, mode: "box" } } },
     { name: "tile_url", selector: { text: {} } },
+    {
+      name: "map_app",
+      selector: { select: { mode: "dropdown", options: ["auto", "apple", "google", "osm"] } },
+    },
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)", map_app: "Open in maps app" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)", map_app: "Avaa kartta-sovelluksessa" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)", map_app: "Öppna i kartappen" },
   };
 
   set hass(hass) {
