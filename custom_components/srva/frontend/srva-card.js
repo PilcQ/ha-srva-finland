@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.9.1";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -331,11 +331,6 @@ class SrvaMap {
     el.querySelector(".full-btn").addEventListener("click", () =>
       full ? card._closeFullMap() : card._openFullMap(),
     );
-    el.addEventListener("dblclick", (ev) => {
-      if (ev.target.closest(".controls, .popup")) return;
-      const r = el.getBoundingClientRect();
-      this.zoomBy(1, ev.clientX - r.left, ev.clientY - r.top);
-    });
     el.addEventListener(
       "wheel",
       (ev) => {
@@ -370,6 +365,7 @@ class SrvaMap {
     let moved = false;
     let pinch = null;
     let downTarget = null;
+    let lastTap = null;
     el.addEventListener("pointerdown", (ev) => {
       if (ev.target.closest(".controls, .popup, .attr")) return;
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -434,7 +430,15 @@ class SrvaMap {
       if (!moved && ev.type === "pointerup") {
         const pin = downTarget?.closest?.(".pin");
         this.select(pin ? pin.dataset.entity : null);
-      }
+        // Double-click or double-tap zooms in. Counted here because the browser sends no
+        // dblclick when the first click redraws the pin under the pointer.
+        const tap = { x: ev.clientX, y: ev.clientY, at: ev.timeStamp };
+        if (lastTap && tap.at - lastTap.at < 400 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 24) {
+          const r = el.getBoundingClientRect();
+          this.zoomBy(1, tap.x - r.left, tap.y - r.top);
+          lastTap = null;
+        } else lastTap = tap;
+      } else if (ev.type === "pointerup") lastTap = null;
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
