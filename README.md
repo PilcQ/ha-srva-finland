@@ -91,9 +91,10 @@ map_aspect_ratio: "16:9"          # optional, the map's shape: 16:9, 4:3, 1:1 or
 map_theme: auto                   # optional, auto, light or dark map
 map_zoom: 11                      # optional, 5–17; by default the radius fits
 tile_url: https://example.com/{z}/{x}/{y}.png   # optional, your own raster tile server
+map_app: auto                     # optional, auto, apple, google or osm for "Open in maps"
 ```
 
-The card has an **OpenStreetMap map** at the top with the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, the centre of the area as a home icon and the radius as a dashed circle. Tap a pin for the species, time, distance and address, and **Details** for the rest. Drag to move, use **+ / −** (or double-tap, pinch, or Ctrl + mouse wheel) to zoom, and the target button to go back to the area. Plain scrolling still scrolls the dashboard. A dark theme gets a dark map. Which accidents show on it follows the area's *Days shown on the map* setting.
+The card has an **OpenStreetMap map** at the top with the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, the centre of the area as a home icon and the radius as a dashed circle. Tap a pin for the species, time, distance and address, and **Details** for the rest. On a phone, **two fingers** move and zoom the map while one finger still scrolls the dashboard; the **full screen** button opens the map over the whole screen, where one finger moves it. With a mouse, drag to move and use **+ / −** (or double-click, or Ctrl + mouse wheel) to zoom. The target button goes back to the area. **Open in maps** in a pin's window opens the spot in Apple Maps on iPhone and iPad, Google Maps on Android and OpenStreetMap elsewhere (`map_app: apple`, `google` or `osm` picks one). Tapping a row of the recent list shows that accident on the map. A dark theme gets a dark map. Which accidents show on it follows the area's *Days shown on the map* setting.
 
 The map tiles come from OpenStreetMap, so the browser showing the dashboard needs internet access. The card sends only your Home Assistant address (no page path) with the tile requests, as the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) requires.
 
