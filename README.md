@@ -18,6 +18,8 @@ Know where moose, deer and wild boar have been hit on the roads and railways nea
 
 > 🇫🇮 **Suomeksi:** Näe, missä lähelläsi on sattunut hirvi-, peura- ja villisikakolareita. Jokainen Oma riistaan kirjattu SRVA-riistaonnettomuus näkyy nastana Home Assistantin kartalla, ja lisäksi saat 7 ja 30 vuorokauden määrät, viimeisimmän onnettomuuden sekä kohonneen riskin varoituksen hämärän aikaan. Tiedot tulevat Suomen riistakeskuksen avoimesta datasta, eikä API-avainta tarvita. Käyttöliittymä on suomeksi, ruotsiksi ja englanniksi.
 
+> 🌐 **Suomeksi, kuvien kanssa:** [mitä integraatio tekee ja miten saat sen käyttöön](https://www.kulppalabs.fi/home-assistant/srva-finland/) · *Introduction in Finnish at Kulppa Labs*
+
 ## Features
 
 - **Map pins** (`geo_location`) for each accident in your area, shown on the Map card as an animal picture of the species, with type, time and distance.
@@ -201,6 +203,8 @@ Animal pictures are based on [Twemoji](https://github.com/jdecked/twemoji) by Tw
 Issues and pull requests are welcome.
 
 ## Support
+
+More integrations and phone apps for Finland: [Kulppa Labs](https://www.kulppalabs.fi/home-assistant/).
 
 If this integration helps you drive more safely, you can support its development:
 
