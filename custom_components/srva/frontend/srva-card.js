@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.9.1";
+const CARD_VERSION = "0.10.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -276,7 +276,7 @@ const MAP_STYLE = `
   .map .pin.latest img { width: ${PIN_SIZE + 8}px; height: ${PIN_SIZE + 8}px; left: -${PIN_SIZE / 2 + 4}px;
                          top: -${PIN_SIZE / 2 + 4}px; }
   .map .pin.selected img { outline: 3px solid var(--primary-color, #03a9f4); border-radius: 50%; }
-  .map .controls { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .map .controls { position: absolute; z-index: 4; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
   .map button { font: inherit; border: none; border-radius: 8px; cursor: pointer; background: var(--card-background-color, #fff);
                 color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
   .map .controls button { width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0;
@@ -291,6 +291,8 @@ const MAP_STYLE = `
                       font-size: 0.95em; text-decoration: none; line-height: 1.4; white-space: nowrap; }
   .map .popup .more { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
   .map .popup .maps { border: 1px solid var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
+  /* One finger moves the map: the browser must not scroll the page from anything on it. */
+  .map.one-finger, .map.one-finger * { touch-action: none; }
   .map.full { position: fixed; inset: 0; z-index: 10; margin: 0; border-radius: 0; aspect-ratio: auto !important;
               touch-action: none; }
   .map.full .controls { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); }
@@ -371,9 +373,9 @@ class SrvaMap {
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       moved = false;
       downTarget = ev.composedPath()[0];
-      // Touch in the card: one finger scrolls the dashboard (touch-action: pan-y) and
-      // two fingers move and zoom the map. In full screen one finger moves it too.
-      if (ev.pointerType !== "touch" || this.full || pointers.size === 2) el.setPointerCapture(ev.pointerId);
+      // Touch: one finger moves the map and two fingers zoom it. With touch_pan: two_fingers
+      // (card only) one finger is left to the browser to scroll the page (touch-action: pan-y).
+      if (ev.pointerType !== "touch" || this.oneFinger() || pointers.size === 2) el.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
@@ -390,7 +392,7 @@ class SrvaMap {
     el.addEventListener("pointermove", (ev) => {
       const prev = pointers.get(ev.pointerId);
       if (!prev) return;
-      if (ev.pointerType === "touch" && !this.full && pointers.size < 2) return;
+      if (ev.pointerType === "touch" && !this.oneFinger() && pointers.size < 2) return;
       const cur = { x: ev.clientX, y: ev.clientY };
       pointers.set(ev.pointerId, cur);
       if (pointers.size === 2 && pinch) {
@@ -412,7 +414,8 @@ class SrvaMap {
       }
       const dx = cur.x - prev.x;
       const dy = cur.y - prev.y;
-      if (!moved && Math.hypot(dx, dy) < 3) {
+      // A fingertip shakes more than a mouse: a tap must not turn into a drag.
+      if (!moved && Math.hypot(dx, dy) < (ev.pointerType === "touch" ? 8 : 3)) {
         pointers.set(ev.pointerId, prev);
         return;
       }
@@ -442,6 +445,11 @@ class SrvaMap {
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
+  }
+
+  /** Whether one finger moves the map: always in full screen, in the card unless touch_pan is two_fingers. */
+  oneFinger() {
+    return this.full || this.options?.touch_pan !== "two_fingers";
   }
 
   update(data, options) {
@@ -531,6 +539,7 @@ class SrvaMap {
     this.drawPins();
     this.el.classList.toggle("dark", this.options.dark);
     this.el.classList.toggle("own-tiles", Boolean(this.options.tile_url));
+    this.el.classList.toggle("one-finger", this.oneFinger());
     const tr = this.options.text;
     this.el.querySelector(".zin").title = tr.zoom_in;
     this.el.querySelector(".zout").title = tr.zoom_out;
@@ -849,6 +858,7 @@ class SrvaCard extends HTMLElement {
       zoom: this._config.map_zoom,
       show_address: this._config.show_address,
       map_app: this._config.map_app || "auto",
+      touch_pan: this._config.touch_pan === "two_fingers" ? "two_fingers" : "one_finger",
       text: Object.fromEntries(
         ["zoom_in", "zoom_out", "recenter", "details", "open_maps", "fullscreen", "close"].map((k) => [k, t(l, k)]),
       ),
@@ -1007,6 +1017,7 @@ class SrvaCardEditor extends HTMLElement {
     { name: "map_theme", selector: { select: { mode: "dropdown", options: ["auto", "light", "dark"] } } },
     { name: "map_zoom", selector: { number: { min: MIN_ZOOM, max: MAX_ZOOM, mode: "box" } } },
     { name: "tile_url", selector: { text: {} } },
+    { name: "touch_pan", selector: { select: { mode: "dropdown", options: ["one_finger", "two_fingers"] } } },
     {
       name: "map_app",
       selector: { select: { mode: "dropdown", options: ["auto", "apple", "google", "osm"] } },
@@ -1014,9 +1025,15 @@ class SrvaCardEditor extends HTMLElement {
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)", map_app: "Open in maps app" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)", map_app: "Avaa kartta-sovelluksessa" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)", map_app: "Öppna i kartappen" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)", map_app: "Open in maps app", touch_pan: "Moving the map on a phone" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)", map_app: "Avaa kartta-sovelluksessa", touch_pan: "Kartan liikutus puhelimella" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)", map_app: "Öppna i kartappen", touch_pan: "Flytta kartan på telefonen" },
+  };
+
+  static touchPan = {
+    en: { one_finger: "One finger", two_fingers: "Two fingers", help: "One finger: the page does not scroll when you swipe on the map. Two fingers: one finger scrolls the page." },
+    fi: { one_finger: "Yhdellä sormella", two_fingers: "Kahdella sormella", help: "Yhdellä sormella: sivu ei vieri, kun pyyhkäiset kartan päällä. Kahdella sormella: yksi sormi vierittää sivua." },
+    sv: { one_finger: "Med ett finger", two_fingers: "Med två fingrar", help: "Med ett finger: sidan rullar inte när du sveper på kartan. Med två fingrar: ett finger rullar sidan." },
   };
 
   set hass(hass) {
@@ -1032,9 +1049,11 @@ class SrvaCardEditor extends HTMLElement {
   _render() {
     if (!this._hass || !this._config) return;
     const l = lang(this._hass);
+    const touchPan = SrvaCardEditor.touchPan[l] || SrvaCardEditor.touchPan.en;
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (s) => SrvaCardEditor.labels[l]?.[s.name] || s.name;
+      this._form.computeHelper = (s) => (s.name === "touch_pan" ? touchPan.help : undefined);
       this._form.addEventListener("value-changed", (ev) => {
         this.dispatchEvent(
           new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true }),
@@ -1043,8 +1062,12 @@ class SrvaCardEditor extends HTMLElement {
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.schema = SrvaCardEditor.schema;
-    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", map_theme: "auto", ...this._config };
+    this._form.schema ??= SrvaCardEditor.schema.map((s) =>
+      s.name === "touch_pan"
+        ? { ...s, selector: { select: { mode: "dropdown", options: s.selector.select.options.map((value) => ({ value, label: touchPan[value] })) } } }
+        : s,
+    );
+    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", map_theme: "auto", touch_pan: "one_finger", ...this._config };
   }
 }
 
