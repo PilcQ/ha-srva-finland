@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "0.10.1";
+const CARD_VERSION = "0.10.2";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -1071,7 +1071,8 @@ class SrvaCardEditor extends HTMLElement {
   }
 }
 
-if (!customElements.get("srva-card")) {
+const registerCard = () => {
+  if (customElements.get("srva-card")) return;
   customElements.define("srva-card", SrvaCard);
   customElements.define("srva-card-editor", SrvaCardEditor);
   window.customCards = window.customCards || [];
@@ -1087,4 +1088,12 @@ if (!customElements.get("srva-card")) {
     "color:#000;background:#FFD200;font-weight:700",
     "color:#E30613;background:#fff",
   );
+};
+
+// Home Assistant swaps window.customElements for its own registry while it starts, and a
+// card defined before that is lost ("Custom element doesn't exist"). So wait for the app.
+if (document.querySelector("home-assistant") && !customElements.get("home-assistant")) {
+  customElements.whenDefined("home-assistant").then(registerCard);
+} else {
+  registerCard();
 }
