@@ -15,6 +15,7 @@
 Know where moose, deer and wild boar have been hit on the roads and railways near you. Every wildlife accident that the Finnish game management (SRVA) records in Oma riista appears as a pin on your Home Assistant map, with counts for the last 7 and 30 days, the latest accident and an **elevated-risk** warning for dusk and dawn. Data comes from the Finnish Wildlife Agency's [open SRVA data](https://riista.fi/riistakeskus/selosteet-kayttoehdot-ja-avoimuus/avoin-data/), usually within an hour or two of the accident. No API key needed.
 
 <p align="center"><img src="https://raw.githubusercontent.com/PilcQ/ha-srva-finland/main/images/card.png" alt="SRVA dashboard card with a map of the latest wildlife accidents" width="420"></p>
+<p align="center"><sub>Example area with made-up accidents. Map © OpenStreetMap contributors.</sub></p>
 
 > 🇫🇮 **Suomeksi:** Näe, missä lähelläsi on sattunut hirvi-, peura- ja villisikakolareita. Jokainen Oma riistaan kirjattu SRVA-riistaonnettomuus näkyy nastana Home Assistantin kartalla, ja lisäksi saat 7 ja 30 vuorokauden määrät, viimeisimmän onnettomuuden sekä kohonneen riskin varoituksen hämärän aikaan. Tiedot tulevat Suomen riistakeskuksen avoimesta datasta, eikä API-avainta tarvita. Käyttöliittymä on suomeksi, ruotsiksi ja englanniksi.
 
