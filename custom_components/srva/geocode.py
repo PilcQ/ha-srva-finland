@@ -7,6 +7,8 @@ accident on a road gets that road's name and the nearest address number.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from typing import Any
 
@@ -91,9 +93,10 @@ class MmlGeocoder:
                 if resp.status >= 400:
                     # Never log the URL: it contains the API key.
                     raise GeocodeError(f"HTTP {resp.status}")
-                payload = await resp.json(content_type=None)
+                body = await resp.read()
+                payload = await asyncio.to_thread(json.loads, body) if body.strip() else None
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise GeocodeError(type(err).__name__) from err
+            raise GeocodeError(type(err).__name__) from None
         address = parse_address(payload)
         if address is None and isinstance(payload, dict) and payload.get("features"):
             props = payload["features"][0].get("properties") or {}

@@ -29,7 +29,7 @@ class SrvaClient:
 
     async def async_year(self, year: int) -> list[dict[str, Any]]:
         """Return every published accident of a calendar year."""
-        last_error: Exception | None = None
+        last_error = ""
         for attempt in range(2):
             try:
                 async with self._session.get(
@@ -41,12 +41,18 @@ class SrvaClient:
                     resp.raise_for_status()
                     data = await asyncio.to_thread(json.loads, await resp.read())
             except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-                last_error = err
-                _LOGGER.debug("SRVA fetch for %s failed (attempt %s): %s", year, attempt + 1, err)
+                last_error = (
+                    f"HTTP {err.status}"
+                    if isinstance(err, aiohttp.ClientResponseError)
+                    else type(err).__name__
+                )
+                _LOGGER.debug(
+                    "SRVA fetch for %s failed (attempt %s): %s", year, attempt + 1, last_error
+                )
                 if attempt == 0:
                     await asyncio.sleep(RETRY_DELAY)
                 continue
             if not isinstance(data, list):
                 raise SrvaError(f"unexpected response type {type(data).__name__}")
             return data
-        raise SrvaError(str(last_error))
+        raise SrvaError(last_error)
