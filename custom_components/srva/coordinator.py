@@ -94,6 +94,11 @@ def get_feed(hass: HomeAssistant) -> SrvaFeed:
     return domain_data["feed"]
 
 
+def address_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The saved addresses of one monitored area."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.addresses.{entry_id}")
+
+
 @dataclass(slots=True)
 class SrvaData:
     """Everything the entities of one monitored area need."""
@@ -131,9 +136,7 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
         self._seen: set[str] | None = None
         key = str(entry.options.get(CONF_MML_API_KEY) or "").strip()
         self._geocoder = MmlGeocoder(async_get_clientsession(hass), key) if key else None
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.addresses.{entry.entry_id}"
-        )
+        self._store = address_store(hass, entry.entry_id)
         self._addresses: dict[str, str] | None = None
         self._geocode_task: asyncio.Task | None = None
         self._last: list[Nearby] = []
@@ -207,6 +210,17 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
 
     # --- addresses -----------------------------------------------------------
 
+    async def async_shutdown(self) -> None:
+        """Save addresses now: a delayed save could bring back a deleted area's cache."""
+        await super().async_shutdown()
+        if self._geocode_task is not None:
+            self._geocode_task.cancel()
+        if self._addresses is not None:
+            await self._store.async_save(self._stored_addresses())
+
+    def _stored_addresses(self) -> dict[str, Any]:
+        return {"parser": ADDRESS_PARSER, "addresses": dict(self._addresses or {})}
+
     async def _async_addresses(self, items: list[Nearby]) -> None:
         """Look up street addresses of new accidents, if an MML API key is set."""
         if self._geocoder is None:
@@ -252,9 +266,7 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
             self._addresses[acc.id] = address or ""
             if index + 1 < len(items):
                 await asyncio.sleep(GEOCODE_PAUSE)
-        self._store.async_delay_save(
-            lambda: {"parser": ADDRESS_PARSER, "addresses": dict(self._addresses or {})}, 10
-        )
+        self._store.async_delay_save(self._stored_addresses, 10)
         return True
 
     async def _async_geocode_background(self, items: list[Nearby]) -> None:
