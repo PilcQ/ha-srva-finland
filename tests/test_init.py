@@ -407,6 +407,47 @@ async def test_addresses_retry_old_cache(
     assert hass.states.get("sensor.koti_latest_accident").attributes["address"] == "Jousikatu 2"
 
 
+async def _setup_with_addresses(hass: HomeAssistant, aioclient_mock) -> MockConfigEntry:
+    from custom_components.srva.geocode import MML_REVERSE_URL
+
+    mock_api(aioclient_mock, ACCIDENTS)
+    aioclient_mock.get(
+        MML_REVERSE_URL,
+        json={"features": [{"properties": {"label": "Jousikatu 2 (Hyvinkää)", "distance": 60.2}}]},
+    )
+    return await _setup(hass, **{CONF_MML_API_KEY: "k"})
+
+
+async def test_removing_area_deletes_address_cache(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock, hass_storage
+) -> None:
+    entry = await _setup_with_addresses(hass, aioclient_mock)
+    key = f"{DOMAIN}.addresses.{entry.entry_id}"
+    frozen.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert key in hass_storage
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
+async def test_pending_save_does_not_restore_deleted_cache(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory, aioclient_mock, hass_storage
+) -> None:
+    """The cache is saved with a delay; an area can be deleted before that."""
+    entry = await _setup_with_addresses(hass, aioclient_mock)
+    key = f"{DOMAIN}.addresses.{entry.entry_id}"
+    assert key not in hass_storage  # still waiting to be saved
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    frozen.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
 def _form(lat: float, lon: float, **extra) -> dict:
     return {
         CONF_LOCATION: {CONF_LATITUDE: lat, CONF_LONGITUDE: lon, CONF_RADIUS: 15000},

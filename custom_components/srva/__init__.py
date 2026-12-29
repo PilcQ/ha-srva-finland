@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .coordinator import SrvaConfigEntry, SrvaCoordinator
+from .coordinator import SrvaConfigEntry, SrvaCoordinator, address_store
 from .frontend import async_register_card
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.GEO_LOCATION, Platform.SENSOR]
@@ -29,3 +29,8 @@ async def _async_reload(hass: HomeAssistant, entry: SrvaConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: SrvaConfigEntry) -> bool:
     """Unload a monitored area."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: SrvaConfigEntry) -> None:
+    """Delete the address cache of a removed area."""
+    await address_store(hass, entry.entry_id).async_remove()
