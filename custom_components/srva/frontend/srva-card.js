@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -131,11 +131,71 @@ export function discover(hass, deviceId) {
 }
 
 /**
+ * Attributes holding a person's coordinates: the person's own, or those of the
+ * zone they are in. A router or Bluetooth tracker reports only the zone.
+ */
+function personLocation(hass, st) {
+  if (st.attributes.latitude != null) return st.attributes;
+  return hass.states[st.attributes.in_zones?.[0]]?.attributes;
+}
+
+/**
+ * The people to show on the map: every person entity, or the ones listed in
+ * the card's persons option. A person without a location is left out.
+ */
+export function personPins(hass, config) {
+  if (!config?.show_persons) return [];
+  const only = [].concat(config.persons || []);
+  return Object.values(hass?.states || {})
+    .filter((st) => st.entity_id.startsWith("person."))
+    .filter((st) => !only.length || only.includes(st.entity_id))
+    .map((st) => ({ st, at: personLocation(hass, st) }))
+    .filter(({ at }) => at?.latitude != null && at.longitude != null)
+    .map(({ st, at }) => ({
+      entity_id: st.entity_id,
+      lat: Number(at.latitude),
+      lon: Number(at.longitude),
+      name: st.attributes.friendly_name || st.entity_id.slice("person.".length),
+      picture: st.attributes.entity_picture || "",
+      state: hass.formatEntityState?.(st) ?? st.state,
+    }))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+    .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+}
+
+/** Initials for a person without a picture: "Matti Meikäläinen" -> "MM". */
+export function initials(name) {
+  return String(name).trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] || "").join("").toUpperCase();
+}
+
+/**
+ * Screen positions of the people. Those on (nearly) the same spot, such as
+ * everyone at home, go side by side, and above the home icon if they are on it.
+ */
+export function spreadPersons(persons, toScreen, home) {
+  const groups = [];
+  for (const p of persons) {
+    const at = toScreen(p.lat, p.lon);
+    const near = groups.find((g) => Math.hypot(g.x - at.x, g.y - at.y) < SAME_SPOT);
+    if (near) near.members.push(p);
+    else groups.push({ ...at, members: [p] });
+  }
+  return groups.flatMap((g) => {
+    const lift = Math.hypot(g.x - home.x, g.y - home.y) < SAME_SPOT ? PERSON_SIZE : 0;
+    return g.members.map((p, i) => ({
+      ...p,
+      x: g.x + (i - (g.members.length - 1) / 2) * (PERSON_SIZE + 2),
+      y: g.y - lift,
+    }));
+  });
+}
+
+/**
  * What the card's map shows: the area centre and radius, and a pin per
  * accident of the area (its geo_location entities), the latest accident
- * with its red ring instead of its ordinary pin.
+ * with its red ring instead of its ordinary pin. People too, if turned on.
  */
-export function mapData(hass, deviceId, ents) {
+export function mapData(hass, deviceId, ents, config) {
   const device = hass?.devices?.[deviceId];
   const entryIds = device?.config_entries || [];
   const states = hass?.states || {};
@@ -169,12 +229,20 @@ export function mapData(hass, deviceId, ents) {
     .map((st) => pin(st.entity_id, st.attributes, false))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
   if (hasLatest) pins.push(pin(ents.latest_accident, la, true));
+  const persons = personPins(hass, config);
   return {
     lat,
     lon,
     radius: Number(area.radius_km) || null,
     pins,
-    key: [lat, lon, area.radius_km, ...pins.map((p) => `${p.entity_id}:${p.id}:${p.latest}:${p.address}`)].join("|"),
+    persons,
+    key: [
+      lat,
+      lon,
+      area.radius_km,
+      ...pins.map((p) => `${p.entity_id}:${p.id}:${p.latest}:${p.address}`),
+      ...persons.map((p) => Object.values(p).join(":")),
+    ].join("|"),
   };
 }
 
@@ -186,6 +254,9 @@ const TILE = 256;
 const MIN_ZOOM = 5;
 const MAX_ZOOM = 17;
 const PIN_SIZE = 30;
+const PERSON_SIZE = 28;
+// People closer than this on the screen count as being in the same place.
+const SAME_SPOT = 12;
 export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
@@ -276,6 +347,15 @@ const MAP_STYLE = `
   .map .pin.latest img { width: ${PIN_SIZE + 8}px; height: ${PIN_SIZE + 8}px; left: -${PIN_SIZE / 2 + 4}px;
                          top: -${PIN_SIZE / 2 + 4}px; }
   .map .pin.selected img { outline: 3px solid var(--primary-color, #03a9f4); border-radius: 50%; }
+  .map .person > span { position: absolute; width: ${PERSON_SIZE}px; height: ${PERSON_SIZE}px; left: -${PERSON_SIZE / 2}px;
+                        top: -${PERSON_SIZE / 2}px; border-radius: 50%; overflow: hidden; box-sizing: border-box;
+                        display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
+                        background: var(--card-background-color, #fff); color: var(--primary-text-color);
+                        border: 2px solid var(--primary-color, #03a9f4); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .map .person img { width: 100%; height: 100%; left: 0; top: 0; object-fit: cover; filter: none;
+                      background: var(--card-background-color, #fff); }
+  .map .person.selected > span { outline: 3px solid var(--primary-color, #03a9f4); }
+  .map .person.selected img { outline: none; }
   .map .controls { position: absolute; z-index: 4; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
   .map button { font: inherit; border: none; border-radius: 8px; cursor: pointer; background: var(--card-background-color, #fff);
                 color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
@@ -456,11 +536,16 @@ class SrvaMap {
     const changed = data.key !== this.data?.key;
     this.data = data;
     this.options = options;
-    if (this.selected && !data.pins.some((p) => p.entity_id === this.selected)) this.selected = null;
+    if (this.selected && !this.find(this.selected)) this.selected = null;
     if (changed || options.key !== this.optionsKey) {
       this.optionsKey = options.key;
       this.draw();
     }
+  }
+
+  /** The accident or person with this entity id. */
+  find(entityId) {
+    return [...(this.data?.pins || []), ...(this.data?.persons || [])].find((p) => p.entity_id === entityId);
   }
 
   destroy() {
@@ -504,7 +589,7 @@ class SrvaMap {
   select(entityId) {
     this.selected = entityId;
     // Show the selected pin: move the map if it is off screen.
-    const p = entityId && this.data?.pins.find((x) => x.entity_id === entityId);
+    const p = entityId && this.find(entityId);
     if (p && this.toScreen) {
       const at = this.toScreen(p.lat, p.lon);
       const w = this.el.clientWidth;
@@ -593,39 +678,57 @@ class SrvaMap {
     const h = this.el.clientHeight;
     const hass = this.card._hass;
     const o = this.toScreen(d.lat, d.lon);
-    // Oldest first, the latest accident last so that it is drawn on top.
+    // Oldest first; people go over them, and the latest accident on top of everything.
     const pins = [...d.pins].sort((a, b) => (a.latest - b.latest) || String(a.time).localeCompare(String(b.time)));
-    this.el.querySelector(".pins").innerHTML =
-      `<div class="home" style="transform: translate(${o.x.toFixed(1)}px, ${o.y.toFixed(1)}px)"><span><ha-icon icon="mdi:home"></ha-icon></span></div>` +
-      pins
-        .map((p) => {
-          const at = this.toScreen(p.lat, p.lon);
-          if (at.x < -40 || at.y < -40 || at.x > w + 40 || at.y > h + 40) return "";
-          const k = SPECIES_COLORS[p.species] ? p.species : "other";
-          const src = `/srva/icons/${p.latest ? "latest_" : ""}${k}.svg?v=${CARD_VERSION}`;
-          const cls = `pin${p.latest ? " latest" : ""}${p.entity_id === this.selected ? " selected" : ""}`;
-          return `<div class="${cls}" data-entity="${esc(p.entity_id)}" title="${esc(p.species_name)}"
-              style="transform: translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)">
-              <img src="${src}" alt="${esc(p.species_name)}" draggable="false"></div>`;
-        })
-        .join("");
+    const persons = spreadPersons(d.persons, this.toScreen, o);
+    const accident = (p) => {
+      const at = this.toScreen(p.lat, p.lon);
+      if (at.x < -40 || at.y < -40 || at.x > w + 40 || at.y > h + 40) return "";
+      const k = SPECIES_COLORS[p.species] ? p.species : "other";
+      const src = `/srva/icons/${p.latest ? "latest_" : ""}${k}.svg?v=${CARD_VERSION}`;
+      const cls = `pin${p.latest ? " latest" : ""}${p.entity_id === this.selected ? " selected" : ""}`;
+      return `<div class="${cls}" data-entity="${esc(p.entity_id)}" title="${esc(p.species_name)}"
+          style="transform: translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)">
+          <img src="${src}" alt="${esc(p.species_name)}" draggable="false"></div>`;
+    };
+    const personPin = (p) => {
+      if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) return "";
+      // The initials are under the picture, for when it does not load.
+      const src = p.picture && (hass.hassUrl?.(p.picture) ?? p.picture);
+      return `<div class="pin person${p.entity_id === this.selected ? " selected" : ""}" data-entity="${esc(p.entity_id)}"
+          title="${esc(p.name)}" style="transform: translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)">
+          <span>${esc(initials(p.name))}${src ? `<img src="${esc(src)}" alt="" draggable="false">` : ""}</span></div>`;
+    };
+    this.el.querySelector(".pins").innerHTML = [
+      `<div class="home" style="transform: translate(${o.x.toFixed(1)}px, ${o.y.toFixed(1)}px)"><span><ha-icon icon="mdi:home"></ha-icon></span></div>`,
+      ...pins.filter((p) => !p.latest).map(accident),
+      ...persons.map(personPin),
+      ...pins.filter((p) => p.latest).map(accident),
+    ].join("");
+    this.el.querySelectorAll(".person img").forEach((img) => img.addEventListener("error", () => img.remove()));
     const popup = this.el.querySelector(".popup");
-    const p = d.pins.find((x) => x.entity_id === this.selected);
+    const person = persons.find((x) => x.entity_id === this.selected);
+    const p = person || d.pins.find((x) => x.entity_id === this.selected);
     if (!p) {
       popup.hidden = true;
       return;
     }
-    const at = this.toScreen(p.lat, p.lon);
-    const lines = [
-      this.options.show_address ? p.address : null,
-      formatDateTime(hass, p.time),
-      p.distance_km != null ? `${formatNumber(hass, p.distance_km, 1)} km` : null,
-    ].filter(Boolean);
-    popup.innerHTML = `<div class="pname">${speciesPic(p.species, 20)} ${esc(p.species_name)}
-        <span class="sub">(${esc(p.event_name)})</span></div>
+    const at = person || this.toScreen(p.lat, p.lon);
+    const lines = person
+      ? [p.state]
+      : [
+          this.options.show_address ? p.address : null,
+          formatDateTime(hass, p.time),
+          p.distance_km != null ? `${formatNumber(hass, p.distance_km, 1)} km` : null,
+        ].filter(Boolean);
+    const heading = person
+      ? esc(p.name)
+      : `${speciesPic(p.species, 20)} ${esc(p.species_name)} <span class="sub">(${esc(p.event_name)})</span>`;
+    const label = person ? p.name : `${p.species_name} (${p.event_name})`;
+    popup.innerHTML = `<div class="pname">${heading}</div>
       ${lines.map((x) => `<div class="sub">${esc(x)}</div>`).join("")}
       <div class="actions">
-        <a class="maps" href="${esc(mapsUrl(p.lat, p.lon, `${p.species_name} (${p.event_name})`, this.options.map_app))}"
+        <a class="maps" href="${esc(mapsUrl(p.lat, p.lon, label, this.options.map_app))}"
            target="_blank" rel="noopener noreferrer">${esc(this.options.text.open_maps)}</a>
         <button type="button" class="more">${esc(this.options.text.details)}</button>
       </div>`;
@@ -998,7 +1101,7 @@ class SrvaCard extends HTMLElement {
       ${body}
       <div class="footer">${esc(t(l, "source"))}</div>`,
     );
-    this._updateMap(mapData(hass, deviceId, ents));
+    this._updateMap(mapData(hass, deviceId, ents, this._config));
   }
 }
 
@@ -1010,6 +1113,8 @@ class SrvaCardEditor extends HTMLElement {
     { name: "list_count", selector: { number: { min: 1, max: 10, mode: "box" } } },
     { name: "show_address", selector: { boolean: {} } },
     { name: "show_map", selector: { boolean: {} } },
+    { name: "show_persons", selector: { boolean: {} } },
+    { name: "persons", selector: { entity: { multiple: true, filter: { domain: "person" } } } },
     {
       name: "map_aspect_ratio",
       selector: { select: { mode: "dropdown", options: ["16:9", "4:3", "1:1", "2:1"] } },
@@ -1025,9 +1130,9 @@ class SrvaCardEditor extends HTMLElement {
   ];
 
   static labels = {
-    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)", map_app: "Open in maps app", touch_pan: "Moving the map on a phone" },
-    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)", map_app: "Avaa kartta-sovelluksessa", touch_pan: "Kartan liikutus puhelimella" },
-    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)", map_app: "Öppna i kartappen", touch_pan: "Flytta kartan på telefonen" },
+    en: { device_id: "Monitored area", title: "Title", show_list: "Show recent accidents", list_count: "Number of accidents", show_address: "Show addresses", show_map: "Show map", show_persons: "Show people on the map", persons: "People to show (empty = everyone)", map_aspect_ratio: "Map shape", map_theme: "Map style", map_zoom: "Map zoom (empty = fit the radius)", tile_url: "Own map tiles URL (optional)", map_app: "Open in maps app", touch_pan: "Moving the map on a phone" },
+    fi: { device_id: "Seuranta-alue", title: "Otsikko", show_list: "Näytä viimeisimmät onnettomuudet", list_count: "Onnettomuuksien määrä", show_address: "Näytä osoitteet", show_map: "Näytä kartta", show_persons: "Näytä henkilöt kartalla", persons: "Näytettävät henkilöt (tyhjä = kaikki)", map_aspect_ratio: "Kartan muoto", map_theme: "Kartan tyyli", map_zoom: "Kartan zoomaus (tyhjä = säde mahtuu)", tile_url: "Oma karttapalvelin (valinnainen)", map_app: "Avaa kartta-sovelluksessa", touch_pan: "Kartan liikutus puhelimella" },
+    sv: { device_id: "Bevakat område", title: "Rubrik", show_list: "Visa senaste olyckor", list_count: "Antal olyckor", show_address: "Visa adresser", show_map: "Visa karta", show_persons: "Visa personer på kartan", persons: "Personer som visas (tomt = alla)", map_aspect_ratio: "Kartans form", map_theme: "Kartstil", map_zoom: "Kartans zoom (tomt = radien ryms)", tile_url: "Egen kartserver (valfri)", map_app: "Öppna i kartappen", touch_pan: "Flytta kartan på telefonen" },
   };
 
   static touchPan = {
@@ -1067,7 +1172,7 @@ class SrvaCardEditor extends HTMLElement {
         ? { ...s, selector: { select: { mode: "dropdown", options: s.selector.select.options.map((value) => ({ value, label: touchPan[value] })) } } }
         : s,
     );
-    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, map_aspect_ratio: "16:9", map_theme: "auto", touch_pan: "one_finger", ...this._config };
+    this._form.data = { show_list: true, list_count: 5, show_address: true, show_map: true, show_persons: false, map_aspect_ratio: "16:9", map_theme: "auto", touch_pan: "one_finger", ...this._config };
   }
 }
 

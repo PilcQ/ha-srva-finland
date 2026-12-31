@@ -90,6 +90,9 @@ show_list: true                   # optional, recent accidents list
 list_count: 5                     # optional, 1–10
 show_address: true                # optional, hide addresses with false
 show_map: true                    # optional, hide the map with false
+show_persons: false               # optional, true shows the people of Home Assistant on the map
+persons:                          # optional, only these people; without it everyone
+  - person.example
 map_aspect_ratio: "16:9"          # optional, the map's shape: 16:9, 4:3, 1:1 or 2:1
 map_theme: auto                   # optional, auto, light or dark map
 map_zoom: 11                      # optional, 5–17; by default the radius fits
@@ -99,6 +102,8 @@ touch_pan: one_finger             # optional, moving the map on a phone: one_fin
 ```
 
 The card has an **OpenStreetMap map** at the top with the same animal pins as on the Home Assistant map: the latest accident with a red ring, the others in their species colours, the centre of the area as a home icon and the radius as a dashed circle. Tap a pin for the species, time, distance and address, and **Details** for the rest. On a phone, **one finger** moves the map and two fingers zoom it. The page does not scroll when you swipe on the map, so scroll it from beside the map or from another card. If you would rather scroll the page over the map, set **Moving the map on a phone** to *Two fingers* in the card editor (`touch_pan: two_fingers`): then two fingers move and zoom the map and one finger scrolls the page. The **full screen** button opens the map over the whole screen, where one finger always moves it. With a mouse, drag to move and use **+ / −** (or double-click, or Ctrl + mouse wheel) to zoom. The target button goes back to the area. **Open in maps** in a pin's window opens the spot in Apple Maps on iPhone and iPad, Google Maps on Android and OpenStreetMap elsewhere (`map_app: apple`, `google` or `osm` picks one). Tapping a row of the recent list shows that accident on the map. A dark theme gets a dark map. Which accidents show on it follows the area's *Days shown on the map* setting.
+
+**People on the map:** turn on **Show people on the map** in the card editor (`show_persons: true`) to see where the people in *Settings → People* are, with their picture or initials. It is off by default. Choose **People to show** (`persons`) to show only some of them. People in the same place are shown side by side. Tap a person for their zone, **Open in maps** and **Details**. A person shows only if Home Assistant knows their location, for example from the Companion app or a router at home, and a person outside the visible map appears when you zoom out or move the map. Everyone who can open the dashboard sees the locations. The locations are not sent anywhere, but the map tiles for the area you look at are fetched from OpenStreetMap.
 
 The map tiles come from OpenStreetMap, so the browser showing the dashboard needs internet access. The card sends only your Home Assistant address (no page path) with the tile requests, as the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) requires.
 

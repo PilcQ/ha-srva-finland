@@ -7,6 +7,7 @@
 - Bundled dashboard card (`custom:srva-card`), since 0.2.0.
 - Animal pictures on the map, since 0.3.0. Street addresses from Maanmittauslaitos, since 0.4.0.
 - Several monitored areas (home, cottage…), since 0.5.0.
+- People of Home Assistant on the card's map (optional), since 1.1.0.
 
 ## Next
 
