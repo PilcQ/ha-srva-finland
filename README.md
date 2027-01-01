@@ -183,7 +183,7 @@ The public export contains **approved traffic and railway accidents** of moose, 
 | Counts are 0 | There may be no accidents in the area. Try a larger radius under **Configure** and check that your species are selected. |
 | An accident is missing | Only approved accidents are in the open data, usually within an hour or two. Injured animals and large carnivores are not included. |
 | Addresses are missing | Check the API key under **Configure**. If the key is refused, the log says so. |
-| Setup keeps retrying | Oma riista did not answer. Home Assistant tries again by itself. |
+| Setup keeps retrying | Oma riista did not answer in 10 seconds. The download goes on in the background and Home Assistant tries again by itself. |
 | The card's map is grey | The browser can't reach tile.openstreetmap.org. Check its internet access, or set `tile_url` to your own tile server. |
 | The card is missing or old | Restart Home Assistant and reload the page. In the mobile app, reset the frontend cache in the app's debugging settings. |
 

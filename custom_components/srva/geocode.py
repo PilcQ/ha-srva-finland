@@ -17,7 +17,7 @@ import aiohttp
 _LOGGER = logging.getLogger(__name__)
 
 MML_REVERSE_URL = "https://avoin-paikkatieto.maanmittauslaitos.fi/geocoding/v2/pelias/reverse"
-TIMEOUT = aiohttp.ClientTimeout(total=20)
+TIMEOUT = aiohttp.ClientTimeout(total=20, sock_connect=10)
 # Ignore an address further than this from the accident. MML gives Pelias
 # "distance" in metres (verified live 2026-12-16), not kilometres.
 MAX_DISTANCE_M = 500
@@ -55,8 +55,11 @@ def parse_address(payload: Any) -> str | None:
         return None
     # MML answers with one feature per source; use the nearest one.
     best: tuple[float, str] | None = None
-    for feature in payload.get("features") or []:
-        props = feature.get("properties") or {}
+    features = payload.get("features")
+    for feature in features if isinstance(features, list) else []:
+        props = feature.get("properties") if isinstance(feature, dict) else None
+        if not isinstance(props, dict):
+            continue
         distance = props.get("distance")
         distance = float(distance) if isinstance(distance, int | float) else 0.0
         if distance > MAX_DISTANCE_M:
@@ -98,7 +101,6 @@ class MmlGeocoder:
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise GeocodeError(type(err).__name__) from None
         address = parse_address(payload)
-        if address is None and isinstance(payload, dict) and payload.get("features"):
-            props = payload["features"][0].get("properties") or {}
-            _LOGGER.debug("No street in MML result; property names: %s", sorted(props))
+        if address is None:
+            _LOGGER.debug("No street in the MML result")
         return address

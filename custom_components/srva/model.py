@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
+import math
 from typing import Any
 
 from .const import EVENT_TYPES, SPECIES
@@ -55,6 +56,8 @@ def parse(raw: dict[str, Any]) -> Accident | None:
         loc = raw["geoLocation"]
         lat, lon = tm35fin_to_wgs84(float(loc["latitude"]), float(loc["longitude"]))
         when = datetime.fromisoformat(raw["pointOfTime"])
+        if when.tzinfo is None or not (math.isfinite(lat) and math.isfinite(lon)):
+            return None
         code = raw.get("gameSpeciesCode")
         return Accident(
             id=str(raw["id"]),
@@ -71,7 +74,7 @@ def parse(raw: dict[str, Any]) -> Accident | None:
                 for s in raw.get("specimens") or []
             ),
         )
-    except (KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
         return None
 
 

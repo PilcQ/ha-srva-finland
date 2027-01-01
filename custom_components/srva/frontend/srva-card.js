@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.1.1";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -257,6 +257,8 @@ const PIN_SIZE = 30;
 const PERSON_SIZE = 28;
 // People closer than this on the screen count as being in the same place.
 const SAME_SPOT = 12;
+const TILE_RETRY_MS = 15000;
+const TILE_RETRY_MAX_MS = 15 * 60000;
 export const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
@@ -550,6 +552,7 @@ class SrvaMap {
 
   destroy() {
     this.resize.disconnect();
+    this.tiles.clear(); // Stops the tile retries.
   }
 
   currentView() {
@@ -655,8 +658,22 @@ class SrvaMap {
           // Home Assistant sends no Referer to other sites, but the OpenStreetMap
           // tile usage policy requires one: send the origin only.
           img.referrerPolicy = "strict-origin-when-cross-origin";
-          img.addEventListener("error", () => img.classList.add("missing"));
-          img.src = tileUrl(template, z, ((tx % n) + n) % n, ty);
+          const src = tileUrl(template, z, ((tx % n) + n) % n, ty);
+          // A tile that did not load is tried again, less and less often, so that the map
+          // recovers from a network break without reloading the page.
+          let delay = TILE_RETRY_MS;
+          img.addEventListener("load", () => {
+            img.classList.remove("missing");
+            delay = TILE_RETRY_MS;
+          });
+          img.addEventListener("error", () => {
+            img.classList.add("missing");
+            setTimeout(() => {
+              if (this.tiles.get(key) === img) img.src = src;
+            }, delay);
+            delay = Math.min(delay * 4, TILE_RETRY_MAX_MS);
+          });
+          img.src = src;
           this.tiles.set(key, img);
           layer.appendChild(img);
         }
