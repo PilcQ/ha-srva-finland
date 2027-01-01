@@ -46,8 +46,11 @@ type SrvaConfigEntry = ConfigEntry[SrvaCoordinator]
 
 # A previous year's file barely changes; refresh it at most this often.
 PREVIOUS_YEAR_MAX_AGE = timedelta(hours=12)
-# Addresses looked up inline per update; the first, larger batch runs in the background.
-INLINE_GEOCODE_LIMIT = 20
+# Setting up an area waits this long (seconds) for the download. It goes on in the
+# background after that, and Home Assistant retries the setup by itself.
+SETUP_WAIT = 10
+# A new accident waits this long (seconds) for its address before it is announced.
+ADDRESS_WAIT = 10
 GEOCODE_PAUSE = 0.3
 STORAGE_VERSION = 1
 # Bumped when address parsing changes, so empty results are looked up again.
@@ -64,26 +67,62 @@ class SrvaFeed:
     def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
         self._client = SrvaClient(async_get_clientsession(hass))
-        self._lock = asyncio.Lock()
+        self._download: asyncio.Task[None] | None = None
         self._years: dict[int, tuple[datetime, list[Accident]]] = {}
 
-    async def async_accidents(self, now: datetime, max_age: timedelta) -> list[Accident]:
-        """Accidents of the last HISTORY_DAYS days, downloading what is stale."""
+    async def async_accidents(
+        self, now: datetime, max_age: timedelta, wait: float | None = None
+    ) -> list[Accident]:
+        """Accidents of the last HISTORY_DAYS days, downloading what is stale.
+
+        Areas that need data at the same time share one download. It is not
+        cancelled when a caller stops waiting after ``wait`` seconds.
+        """
         since = now - timedelta(days=HISTORY_DAYS)
         years = sorted({max(FIRST_YEAR, since.year), now.year})
-        async with self._lock:
-            for year in years:
-                limit = max_age if year == now.year else PREVIOUS_YEAR_MAX_AGE
-                cached = self._years.get(year)
-                if cached and now - cached[0] < limit:
-                    continue
-                raw = await self._client.async_year(year)
-                parsed = await self._hass.async_add_executor_job(parse_year, raw)
-                self._years[year] = (now, parsed)
-            for year in list(self._years):
-                if year not in years:
-                    del self._years[year]
-            return [a for y in years for a in self._years[y][1] if a.time >= since]
+        stale = [
+            year
+            for year in years
+            if year not in self._years
+            or now - self._years[year][0]
+            >= (max_age if year == now.year else PREVIOUS_YEAR_MAX_AGE)
+        ]
+        if stale:
+            if self._download is None or self._download.done():
+                self._download = self._hass.async_create_background_task(
+                    self._async_download(now, stale), f"{DOMAIN} download"
+                )
+                # Everyone may have stopped waiting when it fails: don't log it as unhandled.
+                self._download.add_done_callback(lambda t: t.cancelled() or t.exception())
+            download = self._download
+            done, _ = await asyncio.wait({download}, timeout=wait)
+            if not done:
+                raise SrvaError("no answer yet, still trying in the background")
+            download.result()
+        for year in list(self._years):
+            if year not in years:
+                del self._years[year]
+        if any(year not in self._years for year in years):
+            raise SrvaError("the year changed during the download")
+        return [a for y in years for a in self._years[y][1] if a.time >= since]
+
+    async def _async_download(self, now: datetime, years: list[int]) -> None:
+        """Download yearly files, all at the same time."""
+        results = await asyncio.gather(
+            *(self._async_year(now, year) for year in years), return_exceptions=True
+        )
+        for year, error in zip(years, results, strict=True):
+            if error is None:
+                continue
+            if isinstance(error, SrvaError) and year < now.year and year in self._years:
+                _LOGGER.debug("Using the earlier file of %s: %s", year, error)
+                continue
+            raise error
+
+    async def _async_year(self, now: datetime, year: int) -> None:
+        raw = await self._client.async_year(year)
+        parsed = await self._hass.async_add_executor_job(parse_year, raw)
+        self._years[year] = (now, parsed)
 
 
 def get_feed(hass: HomeAssistant) -> SrvaFeed:
@@ -177,7 +216,11 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
     async def _async_update_data(self) -> SrvaData:
         now = dt_util.now()
         try:
-            accidents = await self.feed.async_accidents(now, UPDATE_INTERVAL - timedelta(minutes=1))
+            accidents = await self.feed.async_accidents(
+                now,
+                UPDATE_INTERVAL - timedelta(minutes=1),
+                SETUP_WAIT if self.data is None else None,
+            )
         except SrvaError as err:
             raise UpdateFailed(f"Oma riista SRVA export unavailable: {err}") from err
 
@@ -240,18 +283,20 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
         missing = [i for i in items if i.accident.id not in self._addresses]
         if not missing:
             return
-        if len(missing) > INLINE_GEOCODE_LIMIT:
-            if self._geocode_task is None or self._geocode_task.done():
-                self._geocode_task = self.config_entry.async_create_background_task(
-                    self.hass, self._async_geocode_background(missing), f"{DOMAIN} addresses"
-                )
-            return
-        await self._async_geocode(missing)
+        if self._geocode_task is None or self._geocode_task.done():
+            self._geocode_task = self.config_entry.async_create_background_task(
+                self.hass, self._async_geocode(missing), f"{DOMAIN} addresses"
+            )
+        # Setup never waits for addresses; an update waits a moment so that a new
+        # accident is announced with its address.
+        if self.data is not None:
+            await asyncio.wait({self._geocode_task}, timeout=ADDRESS_WAIT)
 
-    async def _async_geocode(self, items: list[Nearby]) -> bool:
-        """Fill addresses; False if the lookups had to stop."""
+    async def _async_geocode(self, items: list[Nearby]) -> None:
+        """Look up addresses one by one and show them; stop at the first failure."""
         assert self._geocoder is not None and self._addresses is not None
         lang = self.language
+        found = False
         for index, item in enumerate(items):
             acc = item.accident
             try:
@@ -259,19 +304,19 @@ class SrvaCoordinator(DataUpdateCoordinator[SrvaData]):
             except GeocodeAuthError:
                 _LOGGER.warning("The MML API key was refused; addresses are not shown")
                 self._geocoder = None
-                return False
+                break
             except GeocodeError as err:
                 _LOGGER.debug("Address lookup failed, trying again later: %s", err)
-                return False
+                break
             self._addresses[acc.id] = address or ""
+            found = True
             if index + 1 < len(items):
                 await asyncio.sleep(GEOCODE_PAUSE)
+        if not found:
+            return
         self._store.async_delay_save(self._stored_addresses, 10)
-        return True
-
-    async def _async_geocode_background(self, items: list[Nearby]) -> None:
-        if await self._async_geocode(items) and self.data is not None:
-            self.data.addresses = dict(self._addresses or {})
+        if self.data is not None:
+            self.data.addresses = dict(self._addresses)
             self.async_update_listeners()
 
     def _announce(self, items: list[Nearby]) -> None:

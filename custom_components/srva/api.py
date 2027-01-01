@@ -13,7 +13,7 @@ from .const import API_URL
 
 _LOGGER = logging.getLogger(__name__)
 
-TIMEOUT = aiohttp.ClientTimeout(total=60)
+TIMEOUT = aiohttp.ClientTimeout(total=60, sock_connect=10)
 RETRY_DELAY = 5.0
 
 
