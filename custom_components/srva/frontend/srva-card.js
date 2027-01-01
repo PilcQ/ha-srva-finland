@@ -6,7 +6,7 @@
  * - custom:srva-card  wildlife accidents near one monitored area
  */
 
-const CARD_VERSION = "1.1.1";
+const CARD_VERSION = "1.1.2";
 const DOMAIN = "srva";
 
 // One colour per species, used for the list dots.
@@ -244,6 +244,32 @@ export function mapData(hass, deviceId, ents, config) {
       ...persons.map((p) => Object.values(p).join(":")),
     ].join("|"),
   };
+}
+
+/**
+ * Everything of Home Assistant that the card shows, as a list to compare with
+ * the previous one. Home Assistant hands the card a new hass object each time
+ * any entity changes, but keeps the same object for each part that did not.
+ */
+export function cardInputs(hass, entityIds, config) {
+  const states = hass.states || {};
+  const inputs = [
+    hass.entities, hass.devices, hass.config, hass.locale, hass.language, hass.themes,
+    hass.formatEntityState,
+    ...entityIds.map((id) => states[id]),
+  ];
+  for (const id in states) {
+    if (id.startsWith("geo_location.")) {
+      if (states[id].attributes?.source === DOMAIN) inputs.push(states[id]);
+    } else if (config.show_persons && (id.startsWith("person.") || id.startsWith("zone."))) {
+      inputs.push(states[id]);
+    }
+  }
+  return inputs;
+}
+
+function sameList(a, b) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 // --- OpenStreetMap map (same approach as the Baltic Marine map card) ---------
@@ -915,6 +941,8 @@ class SrvaCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    // Most updates are about other entities: nothing to draw then.
+    if (this._inputs && sameList(this._inputs, cardInputs(hass, this._entityIds, this._config))) return;
     this._render();
   }
 
@@ -949,6 +977,10 @@ class SrvaCard extends HTMLElement {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>
         <div id="top"></div><div class="map" id="map" hidden></div><div id="rest"></div></ha-card>`;
     }
+    // A person moving changes only the map.
+    if (top === this._top && rest === this._rest) return;
+    this._top = top;
+    this._rest = rest;
     const root = this.shadowRoot;
     root.getElementById("top").innerHTML = top;
     root.getElementById("rest").innerHTML = rest;
@@ -1048,6 +1080,8 @@ class SrvaCard extends HTMLElement {
     const l = lang(hass);
     const deviceId = this._config.device_id || findAreas(hass)[0];
     const ents = deviceId ? discover(hass, deviceId) : {};
+    this._entityIds = Object.values(ents);
+    this._inputs = cardInputs(hass, this._entityIds, this._config);
     if (!ents.accidents_7d) {
       this._paint(`<div class="empty">${esc(t(l, "no_device"))}</div>`);
       this._updateMap(null);
